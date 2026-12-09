@@ -4,7 +4,12 @@ import { dirname, join } from 'node:path';
 
 export const adminUiRoot = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), 'public', 'admin');
 
-const asset = /^\/(?:admin\.css|favicon\.svg|index\.html|js\/[A-Za-z0-9_.-]+\.js)$/u;
+const asset = /^\/(?:admin\.css|favicon\.svg|index\.html|js\/(?:views\/)?[A-Za-z0-9_.-]+\.js)$/u;
+
+function safeErrorQuery(req) {
+  const raw = typeof req.query?.error === 'string' ? req.query.error : '';
+  return /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? `?error=${encodeURIComponent(raw)}` : '';
+}
 
 // The admin UI is a static, framework-free bundle. It never receives credentials from the
 // server; every privileged call is made by the browser against the admin API with a session
@@ -30,7 +35,8 @@ export function createAdminUiRouter({ root = adminUiRoot } = {}) {
   // The shell is a hash router; serve the documented deep links so operators can
   // bookmark /admin/setup and /admin/login instead of reaching for a hash.
   router.get('/setup', (_req, res) => res.redirect(302, '/admin/#/init'));
-  router.get('/login', (_req, res) => res.redirect(302, '/admin/#/login'));
+  router.get('/login', (req, res) => res.redirect(302, `/admin/#/login${safeErrorQuery(req)}`));
+  router.get('/login.html', (req, res) => res.redirect(302, `/admin/#/login${safeErrorQuery(req)}`));
   router.use((req, res, next) => (asset.test(req.path) ? next() : next(Object.assign(new Error('Not found'),
     { status: 404, error: 'not_found' }))));
   router.use(express.static(root, { index: false, dotfiles: 'deny', redirect: false, fallthrough: false }));

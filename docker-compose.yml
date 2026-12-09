@@ -13,10 +13,10 @@ services:
       - ALL
     environment:
       HOST: 0.0.0.0
-      PORT: "4310"
+      PORT: "15162"
       MODERATION_DB_PATH: /app/var/moderation.sqlite
     ports:
-      - "127.0.0.1:${MODERATION_PORT:-4310}:4310"
+      - "127.0.0.1:${MODERATION_PORT:-15162}:15162"
     volumes:
       - moderation-data:/app/var
     tmpfs:

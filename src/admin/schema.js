@@ -1,12 +1,10 @@
 /**
  * Idempotent DDL for the admin console, mirroring core migrations
- * `002-dynamic-config.sql` and `003-admin.sql`.
+ * `002-dynamic-config.sql`, `003-admin.sql`, and `004-settings-sso.sql`.
  *
- * The frozen contract (docs/proposals/dynamic-config-contract.md §2) makes the
- * core migrations the owner of these tables. This module repeats the exact
- * definitions with `IF NOT EXISTS` so the admin API can be exercised on its own
- * in unit tests while remaining a no-op once core has migrated. Keep column
- * names and shapes identical to those migrations.
+ * Core migrations own these tables in full deployments. This module mirrors the
+ * exact definitions idempotently so the admin API can also run standalone in
+ * unit tests while remaining a no-op once core has migrated.
  */
 export const ADMIN_SCHEMA = `
 CREATE TABLE IF NOT EXISTS app_keys (
@@ -38,7 +36,11 @@ CREATE TABLE IF NOT EXISTS admin_users (
   password_updated_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  created_by TEXT
+  created_by TEXT,
+  email TEXT,
+  email_lower TEXT,
+  oidc_issuer TEXT,
+  oidc_sub TEXT
 );
 CREATE INDEX IF NOT EXISTS admin_users_role_status ON admin_users(role, status);
 CREATE TABLE IF NOT EXISTS admin_sessions (
@@ -78,7 +80,12 @@ CREATE TABLE IF NOT EXISTS oidc_settings (
   allowed_emails TEXT NOT NULL DEFAULT '',
   scopes TEXT NOT NULL DEFAULT 'openid email profile',
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  provider_name TEXT NOT NULL DEFAULT 'AzureKiln SSO',
+  token_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic' CHECK (token_auth_method IN ('client_secret_basic','client_secret_post')),
+  require_admin_role INTEGER NOT NULL DEFAULT 0 CHECK (require_admin_role IN (0,1)),
+  auto_provision INTEGER NOT NULL DEFAULT 0 CHECK (auto_provision IN (0,1)),
+  default_role TEXT NOT NULL DEFAULT 'admin' CHECK (default_role IN ('super','admin','viewer'))
 );
 CREATE TABLE IF NOT EXISTS oidc_states (
   state_hash TEXT PRIMARY KEY,
@@ -88,11 +95,20 @@ CREATE TABLE IF NOT EXISTS oidc_states (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS system_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
+
+function columnsOf(db, table) {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name));
+}
 
 /** Adds the `applications` columns from contract §2 when an older database lacks them. */
 export function ensureApplicationColumns(db) {
-  const columns = new Set(db.prepare('PRAGMA table_info(applications)').all().map(row => row.name));
+  const columns = columnsOf(db, 'applications');
   if (!columns.has('name')) db.exec('ALTER TABLE applications ADD COLUMN name TEXT');
   if (!columns.has('status')) {
     db.exec("ALTER TABLE applications ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled'))");
@@ -101,7 +117,36 @@ export function ensureApplicationColumns(db) {
   db.exec('UPDATE applications SET updated_at = created_at WHERE updated_at IS NULL');
 }
 
+/** Adds SSO/email columns to `admin_users` and extended fields to `oidc_settings` when absent. */
+export function ensureSettingsAndSsoColumns(db) {
+  const adminCols = columnsOf(db, 'admin_users');
+  if (!adminCols.has('email')) db.exec('ALTER TABLE admin_users ADD COLUMN email TEXT');
+  if (!adminCols.has('email_lower')) db.exec('ALTER TABLE admin_users ADD COLUMN email_lower TEXT');
+  if (!adminCols.has('oidc_issuer')) db.exec('ALTER TABLE admin_users ADD COLUMN oidc_issuer TEXT');
+  if (!adminCols.has('oidc_sub')) db.exec('ALTER TABLE admin_users ADD COLUMN oidc_sub TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS admin_users_email_lower ON admin_users(email_lower) WHERE email_lower IS NOT NULL');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS admin_users_oidc_subject ON admin_users(oidc_issuer, oidc_sub) WHERE oidc_issuer IS NOT NULL AND oidc_sub IS NOT NULL');
+
+  const oidcCols = columnsOf(db, 'oidc_settings');
+  if (!oidcCols.has('provider_name')) {
+    db.exec("ALTER TABLE oidc_settings ADD COLUMN provider_name TEXT NOT NULL DEFAULT 'AzureKiln SSO'");
+  }
+  if (!oidcCols.has('token_auth_method')) {
+    db.exec("ALTER TABLE oidc_settings ADD COLUMN token_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic' CHECK (token_auth_method IN ('client_secret_basic','client_secret_post'))");
+  }
+  if (!oidcCols.has('require_admin_role')) {
+    db.exec('ALTER TABLE oidc_settings ADD COLUMN require_admin_role INTEGER NOT NULL DEFAULT 0 CHECK (require_admin_role IN (0,1))');
+  }
+  if (!oidcCols.has('auto_provision')) {
+    db.exec('ALTER TABLE oidc_settings ADD COLUMN auto_provision INTEGER NOT NULL DEFAULT 0 CHECK (auto_provision IN (0,1))');
+  }
+  if (!oidcCols.has('default_role')) {
+    db.exec("ALTER TABLE oidc_settings ADD COLUMN default_role TEXT NOT NULL DEFAULT 'admin' CHECK (default_role IN ('super','admin','viewer'))");
+  }
+}
+
 export function ensureAdminSchema(ctx) {
   ctx.db.exec(ADMIN_SCHEMA);
   ensureApplicationColumns(ctx.db);
+  ensureSettingsAndSsoColumns(ctx.db);
 }

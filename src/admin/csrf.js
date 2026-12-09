@@ -26,14 +26,16 @@ export function requestOrigin(req) {
 /**
  * Same-origin enforcement (contract §3).
  *
- * `Origin`/`Referer`, when present, must match the request host (honoring
- * `MODERATION_PUBLIC_ORIGIN` for reverse-proxied deployments), and
+ * `Origin`/`Referer`, when present, must match the request host (honoring the
+ * database-backed `publicOrigin` setting for reverse-proxied deployments), and
  * `Sec-Fetch-Site` must not be `cross-site`. Deployments that also terminate TLS
  * in front of the service rely on this, so the check runs on every write and on
  * login, setup and logout.
  */
 export function createOriginGuard(options = {}) {
-  const publicOrigin = options.publicOrigin ?? process.env.MODERATION_PUBLIC_ORIGIN ?? null;
+  const resolveOrigin = typeof options.getPublicOrigin === 'function'
+    ? options.getPublicOrigin
+    : () => options.publicOrigin ?? null;
   return function assertSameOrigin(req) {
     const site = req.get('sec-fetch-site');
     if (site && site.toLowerCase() === 'cross-site') return false;
@@ -48,6 +50,7 @@ export function createOriginGuard(options = {}) {
       allowed.add(`http://${bare}`);
       allowed.add(`https://${bare}`);
     }
+    const publicOrigin = resolveOrigin();
     if (publicOrigin) {
       try {
         allowed.add(new URL(publicOrigin).origin);

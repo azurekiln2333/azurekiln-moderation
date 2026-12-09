@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 export const CORE_MIGRATIONS = Object.freeze([
   { version: 1, sql: readFileSync(new URL('../migrations/001-core.sql', import.meta.url), 'utf8') },
   { version: 2, sql: readFileSync(new URL('../migrations/002-dynamic-config.sql', import.meta.url), 'utf8') },
-  { version: 3, sql: readFileSync(new URL('../migrations/003-admin.sql', import.meta.url), 'utf8') }
+  { version: 3, sql: readFileSync(new URL('../migrations/003-admin.sql', import.meta.url), 'utf8') },
+  { version: 4, sql: readFileSync(new URL('../migrations/004-settings-sso.sql', import.meta.url), 'utf8') }
 ]);
 
 export function openDatabase(path) {

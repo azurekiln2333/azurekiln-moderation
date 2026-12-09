@@ -53,7 +53,7 @@ function checkPersistenceAndPort(model, port, volumeName) {
   assert.equal(service.environment.MODERATION_DB_PATH, '/app/var/moderation.sqlite');
   assert.equal(service.ports.length, 1);
   assert.equal(service.ports[0].host_ip, '127.0.0.1');
-  assert.equal(service.ports[0].target, 4310);
+  assert.equal(service.ports[0].target, 15162);
   assert.equal(String(service.ports[0].published), String(port));
   assert.equal(model.volumes['moderation-data'].name, volumeName);
   assert.ok(service.volumes.some(mount => mount.type === 'volume'
@@ -79,7 +79,7 @@ test('production pulls an image and limits Watchtower to the named, labeled, sco
   assert.equal(watcher.ports, undefined);
   assert.ok(watcher.volumes.some(mount => mount.source === '/var/run/docker.sock'
     && mount.target === '/var/run/docker.sock'));
-  checkPersistenceAndPort(model, 4310, 'azurekiln-moderation-data');
+  checkPersistenceAndPort(model, 15162, 'azurekiln-moderation-data');
 });
 
 test('another project has distinct watcher selectors, container names, and default storage', { skip }, () => {
@@ -92,7 +92,7 @@ test('another project has distinct watcher selectors, container names, and defau
     assert.equal(service.labels[scope], model.name);
     assert.equal(watcher.labels[scope], model.name);
     assert.deepEqual(watcher.command, [service.container_name]);
-    checkPersistenceAndPort(model, 4310, `${model.name}-data`);
+    checkPersistenceAndPort(model, 15162, `${model.name}-data`);
   }
   assert.notEqual(first.services.moderation.container_name, second.services.moderation.container_name);
   assert.notEqual(first.services.watchtower.container_name, second.services.watchtower.container_name);
@@ -102,8 +102,8 @@ test('another project has distinct watcher selectors, container names, and defau
 test('an existing SQLite volume and a custom loopback port survive configuration changes', { skip }, () => {
   for (const file of ['docker-compose.yml', 'docker-compose.build.yml']) {
     const model = resolved(file, { MODERATION_DATA_VOLUME: 'existing-moderation-data',
-      MODERATION_PORT: '14310' });
-    checkPersistenceAndPort(model, 14310, 'existing-moderation-data');
+      MODERATION_PORT: '15262' });
+    checkPersistenceAndPort(model, 15262, 'existing-moderation-data');
   }
 });
 
@@ -115,7 +115,7 @@ test('standalone local mode builds without registry settings and has no automati
   assert.equal(model.services.moderation.pull_policy, 'build');
   assert.equal(model.services.moderation.build.dockerfile, 'Dockerfile');
   assert.equal(model.services.moderation.labels[enable], 'false');
-  checkPersistenceAndPort(model, 4310, 'azurekiln-moderation-local-data');
+  checkPersistenceAndPort(model, 15162, 'azurekiln-moderation-local-data');
 });
 
 test('neither mode requires app credentials or any secret to resolve', { skip }, () => {
@@ -136,15 +136,15 @@ test('zero-secret deployment needs no env file and keeps the admin surface on lo
     assert.doesNotMatch(text, /MODERATION_APPS_JSON/u, `${file} must not require app credentials`);
     assert.doesNotMatch(text, /:\?/u, `${file} must not have required interpolations`);
     assert.match(text, /\n      HOST: 0\.0\.0\.0/u);
-    assert.match(text, /\n      PORT: "4310"/u);
+    assert.match(text, /\n      PORT: "15162"/u);
     assert.doesNotMatch(text, /\n\s+env_file:/u, `${file} must run without an env file`);
-    assert.match(text, /- "127\.0\.0\.1:\$\{MODERATION_PORT:-4310\}:4310"/u);
+    assert.match(text, /- "127\.0\.0\.1:\$\{MODERATION_PORT:-15162\}:15162"/u);
     const published = [...text.matchAll(/- "(\d+\.\d+\.\d+\.\d+):/gu)].map(match => match[1]);
     assert.deepEqual(published, ['127.0.0.1'], `${file} must publish only on loopback`);
   }
 });
 
-test('the nginx example proxies both /v1/ and /admin to loopback 4310 over TLS', () => {
+test('the nginx example proxies both /v1/ and /admin to loopback 15162 over TLS', () => {
   const proxy = readFileSync(join(repository, 'deploy/nginx.conf.example'), 'utf8');
   assert.match(proxy, /listen 443 ssl;/u);
   assert.match(proxy, /ssl_certificate /u);
@@ -152,7 +152,7 @@ test('the nginx example proxies both /v1/ and /admin to loopback 4310 over TLS',
   assert.match(proxy, /location \/admin \{/u);
   const upstreams = [...proxy.matchAll(/proxy_pass\s+(\S+);/gu)].map(match => match[1]);
   assert.ok(upstreams.length >= 3, 'expected /v1/, /admin, and /healthz upstreams');
-  for (const upstream of upstreams) assert.equal(upstream, 'http://127.0.0.1:4310');
+  for (const upstream of upstreams) assert.equal(upstream, 'http://127.0.0.1:15162');
   // Session cookies are Secure, so the console must never be served over http.
   const plainHttp = /listen\s+80\s*;/u.exec(proxy);
   if (plainHttp) assert.match(proxy, /return 301 https:\/\/\$host\$request_uri;/u);

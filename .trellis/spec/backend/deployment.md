@@ -36,7 +36,7 @@ when the Docker Compose plugin is unavailable. No daemon is needed for parsing.
   recovery path.
 - `HOST`, `PORT`, and `MODERATION_DB_PATH` stay fixed by Compose; the admin
   console is therefore bound to the same loopback listener as the API.
-- The host Nginx example proxies both `/v1/` and `/admin` to `127.0.0.1:4310`,
+- The host Nginx example proxies both `/v1/` and `/admin` to `127.0.0.1:15162`,
   serves them over TLS on one hostname, and sends no-store and framing headers.
   Session cookies are `HttpOnly; Secure; SameSite=Lax`, so an http origin must
   never be advertised for `/admin`.

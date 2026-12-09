@@ -119,7 +119,13 @@ test('every tenant resource the console uses is reachable and scoped by appId', 
   assert.equal((await c.call('GET', '/admin/api/apps/alpha/scenes/post')).body.preReview, true);
 
   // The review queue and reports routes come from the service modules; a 200 proves the
-  // console passes them to the tenant router.
+  // console passes them to the tenant router, and actorId defaults to the signed-in admin.
+  const reviewId = c.ctx.review.enqueue({ appId: 'alpha', kind: 'text', scene: 'post', payload: { text: 'check' } });
+  const resolved = await c.call('POST', `/admin/api/apps/alpha/reviews/${reviewId}/resolve`, {
+    decision: 'pass', reason: 'approved in console'
+  });
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.body.actorId, 'root');
   assert.equal((await c.call('GET', '/admin/api/apps/alpha/reviews')).status, 200);
   assert.equal((await c.call('GET', '/admin/api/apps/alpha/reports')).status, 200);
   assert.equal((await c.call('GET', '/admin/api/apps/alpha/audit')).status, 200);

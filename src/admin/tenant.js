@@ -23,6 +23,12 @@ export function createTenantRouter(ctx, modules = []) {
 
   router.use((req, _res, next) => {
     req.auth = Object.freeze({ appId: req.params.appId, isAdmin: true });
+    // Supply the signed-in admin as the default actorId for console review/report actions.
+    if (req.method === 'POST' && req.body && typeof req.body === 'object' && !Array.isArray(req.body) &&
+        (req.body.actorId === undefined || req.body.actorId === null || req.body.actorId === '') &&
+        req.adminSession?.username) {
+      req.body.actorId = req.adminSession.username;
+    }
     next();
   });
 

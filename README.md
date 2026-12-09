@@ -1,6 +1,6 @@
 # Azurekiln Moderation
 
-Independent, app-isolated content moderation service. This README is the v1 API contract for QFLI and the Azurekiln gateway. Runtime: Node.js >=24.15, ESM, Express, local SQLite. Default listener: `127.0.0.1:4310`. No public SaaS is required.
+Independent, app-isolated content moderation service. This README is the v1 API contract for QFLI and the Azurekiln gateway. Runtime: Node.js >=24.15, ESM, Express, local SQLite. Default listener: `127.0.0.1:15162`. No public SaaS is required.
 
 ## Ownership
 
@@ -149,7 +149,9 @@ Distribution: run `npm pack --workspace packages/client --pack-destination <temp
 
 The service serves its own admin console at `/admin`. It manages applications and
 keys, keyword dictionaries, IP/CIDR rules, per-scene pre-review switches, the
-manual review queue, reports, audit queries, and administrator accounts.
+manual review queue, reports, audit queries, administrator accounts, runtime
+system settings (`publicOrigin`, key rotation grace window, session lifetimes),
+and optional AzureKiln OAuth2 / OIDC SSO login.
 
 ```sh
 docker compose up -d
@@ -168,16 +170,18 @@ docker compose exec moderation node scripts/reset-admin.mjs
 
 Administrator passwords are stored with scrypt. Sessions use an
 `HttpOnly; Secure; SameSite=Lax` cookie, are revoked on logout or password change,
-and login attempts are rate limited. Optional OIDC login is configured in the
-console and is not exposed at all when unconfigured. The `/v1/*` API, headers, and
+and login attempts are rate limited. Optional AzureKiln OAuth2 / OIDC SSO login
+(Discovery + Authorization Code + S256 PKCE + RS256 JWKS verification + optional
+`roles` admin check and JIT account provisioning) is configured in `/admin/#/settings`
+and is not exposed at all when unconfigured. The `/v1/*` API, headers, and
 response shapes are unchanged, and the legacy `/v1/admin/*` app-admin-key
 authentication keeps working.
 
 ## Deployment contract
 
-Run `npm ci`, then `npm run migrate`, then `npm start`. Tests use `npm test`, core tests use `npm run test:core`, syntax/lint uses `npm run lint`. No environment variable is required. Optional: `HOST` (default `127.0.0.1`), `PORT` (default `4310`), `MODERATION_DB_PATH` (default `./var/moderation.sqlite`), `MODERATION_KEY_GRACE_MS`, `MODERATION_SESSION_TTL_MS`, `MODERATION_SESSION_IDLE_MS`, `MODERATION_PUBLIC_ORIGIN`, and `MODERATION_ADMIN_INSECURE_COOKIE` (local http only). `MODERATION_APPS_JSON` is accepted only as a one-time import for upgrades. Migrations run on startup too.
+Run `npm ci`, then `npm run migrate`, then `npm start`. Tests use `npm test`, core tests use `npm run test:core`, syntax/lint uses `npm run lint`. No environment variable is required. Deployment-only environment overrides: `HOST` (default `127.0.0.1`), `PORT` (default `15162`), `MODERATION_DB_PATH` (default `./var/moderation.sqlite`), and `MODERATION_ADMIN_INSECURE_COOKIE` (local http debugging only). All runtime and security settings (`publicOrigin`, key-rotation grace window, admin session TTL/idle timeouts, and AzureKiln OAuth2 / OIDC SSO credentials) are stored in SQLite and configured in the `/admin` console. `MODERATION_APPS_JSON` is accepted only as a one-time import for upgrades. Migrations run on startup too.
 
-Production uses `docker-compose.yml` alone; `docker compose up -d` needs no `.env` and no credentials. `.env.example` lists only optional overrides, never builds source, `MODERATION_IMAGE` defaults to the CNB `latest` image. It binds `127.0.0.1:4310` and persists SQLite plus its WAL in a local named volume. Watchtower is pinned to `nickfedor/watchtower:1.23.2` and selects only the moderation container through its explicit name, enable label, and project scope. Watchtower excludes itself. Use a moving image tag for automatic updates, or pin a digest and stop the watcher for manual upgrades.
+Production uses `docker-compose.yml` alone; `docker compose up -d` needs no `.env` and no credentials. `.env.example` lists only optional deployment overrides, never builds source, `MODERATION_IMAGE` defaults to the CNB `latest` image. It binds `127.0.0.1:15162` and persists SQLite plus its WAL in a local named volume. Watchtower is pinned to `nickfedor/watchtower:1.23.2` and selects only the moderation container through its explicit name, enable label, and project scope. Watchtower excludes itself. Use a moving image tag for automatic updates, or pin a digest and stop the watcher for manual upgrades.
 
 Local builds use **only** `docker-compose.build.yml`, a standalone configuration with its own default project/volume and no watcher. Run `docker compose -f docker-compose.build.yml up --build -d`. MySQL and Redis are not implemented or required. One service process owns each SQLite database; do not share it over NFS or SMB. Existing installations must preserve their current volume through `MODERATION_DATA_VOLUME`.
 
@@ -188,7 +192,7 @@ Local builds use **only** `docker-compose.build.yml`, a standalone configuration
 
 Both pipelines reuse `node scripts/publish-ci.mjs verify` for validation. GitHub publishes `sha-<full-commit>` and semantic-version tags such as `v1.0.0`. CNB publishes `sha-<short-commit>` and version tags. Main and stable releases advance `latest`; prereleases do not. PRs never log in or publish images. Override `MODERATION_IMAGE` to switch registry or pin a tag or digest. No workflow connects to production or needs deployment credentials.
 
-Keep data and backups on domestic infrastructure. Terminate public TLS at the trusted host Nginx, which proxies both `/v1/` and `/admin` to `127.0.0.1:4310`. Never publish admin/API secrets or disable certificate verification. See [deployment and operations](deploy/README.md) for initialization, password reset, private-registry access, backup, and update procedures.
+Keep data and backups on domestic infrastructure. Terminate public TLS at the trusted host Nginx, which proxies both `/v1/` and `/admin` to `127.0.0.1:15162`. Never publish admin/API secrets or disable certificate verification. See [deployment and operations](deploy/README.md) for initialization, password reset, private-registry access, backup, and update procedures.
 
 ## Internal extension contract (W1-core / W1-ext)
 

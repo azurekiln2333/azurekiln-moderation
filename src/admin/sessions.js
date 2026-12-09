@@ -16,8 +16,12 @@ const TOUCH_INTERVAL_MS = 60_000;
  * enforced on read; `last_seen_at` is written at most once per minute.
  */
 export function initializeSessions(ctx, options = {}) {
-  const ttlMs = options.ttlMs ?? Number(process.env.MODERATION_SESSION_TTL_MS ?? DEFAULT_SESSION_TTL_MS);
-  const idleMs = options.idleMs ?? Number(process.env.MODERATION_SESSION_IDLE_MS ?? DEFAULT_SESSION_IDLE_MS);
+  const getTtlMs = typeof options.getTtlMs === 'function'
+    ? options.getTtlMs
+    : () => options.ttlMs ?? DEFAULT_SESSION_TTL_MS;
+  const getIdleMs = typeof options.getIdleMs === 'function'
+    ? options.getIdleMs
+    : () => options.idleMs ?? DEFAULT_SESSION_IDLE_MS;
   const insecure = options.insecureCookie ?? process.env.MODERATION_ADMIN_INSECURE_COOKIE === '1';
   const nowMs = () => new Date(ctx.now()).getTime();
 
@@ -41,7 +45,7 @@ export function initializeSessions(ctx, options = {}) {
     const csrfToken = generateToken(32);
     const sessionId = randomUUID();
     const now = ctx.now();
-    const expiresAt = new Date(nowMs() + ttlMs).toISOString();
+    const expiresAt = new Date(nowMs() + getTtlMs()).toISOString();
     const agent = typeof userAgent === 'string' ? userAgent.slice(0, 256) : null;
     insert.run(sessionId, sha256Hex(token), adminId, csrfToken, ip, agent, now, now, expiresAt);
     return { sessionId, token, csrfToken, expiresAt };
@@ -63,7 +67,7 @@ export function initializeSessions(ctx, options = {}) {
     if (!row || row.revoked_at) return null;
     const now = nowMs();
     const expires = new Date(row.expires_at).getTime();
-    const idleDeadline = new Date(row.last_seen_at).getTime() + idleMs;
+    const idleDeadline = new Date(row.last_seen_at).getTime() + getIdleMs();
     if (now >= expires || now >= idleDeadline) {
       revoke.run(new Date(now).toISOString(), row.session_id);
       return null;
@@ -75,8 +79,8 @@ export function initializeSessions(ctx, options = {}) {
   }
 
   return {
-    ttlMs,
-    idleMs,
+    get ttlMs() { return getTtlMs(); },
+    get idleMs() { return getIdleMs(); },
     issue,
     applyCookie,
     clearCookie,

@@ -50,7 +50,7 @@ code to the container log:
 {"event":"moderation.setup_code","code":"<one-time code>","expiresAt":"2026-11-04T00:00:00.000Z","hint":"POST /admin/api/setup with this code"}
 ```
 
-Open `http://127.0.0.1:4310/admin/setup` through an SSH tunnel (or the HTTPS
+Open `http://127.0.0.1:15162/admin/setup` through an SSH tunnel (or the HTTPS
 proxy described below), paste the code, and create the super administrator. The
 code hashes to the database, is valid for 24 hours, and is destroyed as soon as
 it is used. After the first administrator exists the setup page is closed and no
@@ -66,7 +66,7 @@ Production Compose has no build directive. It never builds source.
 | --- | --- |
 | `MODERATION_IMAGE` | `docker.cnb.cool/azurekiln/azurekiln-moderation/moderation:latest`; override with a GHCR tag or a digest |
 | `COMPOSE_PROJECT_NAME` | `azurekiln-moderation`; also sets scope and container names |
-| `MODERATION_PORT` | `4310`; binding remains `127.0.0.1` |
+| `MODERATION_PORT` | `15162`; binding remains `127.0.0.1` |
 | `MODERATION_DATA_VOLUME` | `<project>-data`; preserve an existing volume when upgrading |
 | `WATCHTOWER_POLL_INTERVAL` | `600` seconds |
 
@@ -78,23 +78,21 @@ commented out, so `docker compose up -d` works on a bare host. Do not print
 resolved Compose configuration or environment values into logs.
 
 The image uses Node 24.15.0, an unprivileged user, and a database health probe.
-The container listens on port 4310. Compose binds it to host loopback and stores
+The container listens on port 15162. Compose binds it to host loopback and stores
 the database and WAL files at `/app/var` in `moderation-data`. The default
 production volume name is `azurekiln-moderation-data`. Root filesystem writes are
 disabled. Startup applies all module migrations and runs retention cleanup.
 Never run `docker compose down -v` against a production volume.
 
-`HOST`, `PORT`, and `MODERATION_DB_PATH` are fixed by Compose. Optional
-database-settings environment variables, when a deployment needs to override a
-default, come from the operator environment:
+`HOST`, `PORT`, and `MODERATION_DB_PATH` are fixed by Compose. Runtime and
+security parameters (`publicOrigin`, key-rotation grace window, session absolute
+and idle lifetimes, and AzureKiln OAuth2 / OIDC SSO settings) are stored in
+SQLite (`system_settings` / `oidc_settings`) and configured directly in
+`/admin/#/settings` without restarting the container.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `MODERATION_KEY_GRACE_MS` | `3600000` | Key-rotation grace window (1 minute .. 7 days) |
-| `MODERATION_SESSION_TTL_MS` | `43200000` | Absolute admin session lifetime |
-| `MODERATION_SESSION_IDLE_MS` | `1800000` | Admin session idle timeout |
-| `MODERATION_ADMIN_INSECURE_COOKIE` | `0` | Only `1` omits the `Secure` cookie flag; local http debugging only |
-| `MODERATION_PUBLIC_ORIGIN` | unset | Optional public origin used for OIDC callback and Origin checks, e.g. `https://mod.example.cn` |
+The only remaining debug-only process environment flag is
+`MODERATION_ADMIN_INSECURE_COOKIE=1`, which omits the `Secure` cookie flag for
+local HTTP debugging only and must never be enabled in production.
 
 ## Administration console
 
@@ -108,7 +106,8 @@ managed at `/admin`. The console covers:
 - the manual review queue;
 - submitted reports and their handling;
 - audit log queries;
-- administrator accounts.
+- administrator accounts (including email / SSO subject binding);
+- runtime system settings (`publicOrigin`, key grace window, session lifetimes) and AzureKiln OAuth2 / OIDC SSO configuration.
 
 Key plaintext is shown **once**, at issue or rotation time. The database stores
 only hashes. A rotated key keeps working for the grace window so consumers can be
@@ -118,12 +117,12 @@ immediately by `/v1/*`.
 The console is bound to `127.0.0.1` like the API. Reach it through an SSH tunnel:
 
 ```sh
-ssh -L 4310:127.0.0.1:4310 <operator>@<deployment-host>
+ssh -L 15162:127.0.0.1:15162 <operator>@<deployment-host>
 ```
 
 To serve it publicly, terminate TLS at the host Nginx with
 `deploy/nginx.conf.example`, which proxies both `/v1/` and `/admin` to
-`127.0.0.1:4310` and adds no-store and framing headers. Session cookies are
+`127.0.0.1:15162` and adds no-store and framing headers. Session cookies are
 `HttpOnly; Secure; SameSite=Lax`, so the console must be reached over HTTPS at a
 single hostname. Do not disable certificate verification or expose the container
 port directly. Keep admin and API keys server-side; they must never ship in an
@@ -228,7 +227,7 @@ No `MODERATION_IMAGE` is required. This builds `azurekiln-moderation:local`, set
 the Watchtower enable label to false, and has no updater service. Do not merge
 the production file into this command. Defaults are project
 `azurekiln-moderation-local` and volume `azurekiln-moderation-local-data`.
-Use a different `MODERATION_PORT` if production already uses host port 4310.
+Use a different `MODERATION_PORT` if production already uses host port 15162.
 Local authentication uses the same database-backed accounts, so the local build
 prints the same one-time setup code on first start.
 
@@ -251,7 +250,7 @@ npm run migrate
 npm start
 ```
 
-The default listener is `127.0.0.1:4310`. First start prints the one-time setup
+The default listener is `127.0.0.1:15162`. First start prints the one-time setup
 code; use it at `/admin/setup`. Run one managed process. Use the same database
 path for migration and service startup. Allow the process to stop gracefully
 before replacing it.
@@ -259,7 +258,7 @@ before replacing it.
 ## TLS and smoke test
 
 Adapt `deploy/nginx.conf.example` to the assigned hostname and valid certificate.
-It proxies both `/v1/` and `/admin` to `127.0.0.1:4310`, so the console and the
+It proxies both `/v1/` and `/admin` to `127.0.0.1:15162`, so the console and the
 API live on one HTTPS origin. Validate the proxy configuration before reloading
 it. Keep the service port private. API consumers must verify TLS certificates.
 Admin and API keys are server-side credentials and must never ship in an app or

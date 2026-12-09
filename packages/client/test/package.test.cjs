@@ -45,7 +45,7 @@ test('packed SDK installs offline and supports ESM and CommonJS without a siblin
     if (ModerationClient !== cjs.ModerationClient || ModerationUnavailableError !== cjs.ModerationUnavailableError) {
       throw new Error('Module format exports differ');
     }
-    const client = new ModerationClient({ baseUrl:'http://127.0.0.1:4310', appId:'test', apiKey:'fixture',
+    const client = new ModerationClient({ baseUrl:'http://127.0.0.1:15162', appId:'test', apiKey:'fixture',
       fetch:async () => { throw new Error('Offline'); } });
     try { await client.checkText({scene:'post',text:'Hello'}); throw new Error('Should fail closed'); }
     catch (error) { if (!(error instanceof ModerationUnavailableError)) throw error; }
