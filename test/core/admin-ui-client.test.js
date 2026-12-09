@@ -81,6 +81,12 @@ test('the admin UI client drives the real service end to end', async t => {
   assert.ok((await api.listAudit()).total > 0);
   assert.equal((await api.listAdmins()).total, 1);
   assert.equal((await api.meta()).admin.username, 'root');
+  assert.equal((await api.dashboard({ appId: 'qfli' })).appsTotal, 1);
+  assert.equal((await api.getSystemSettings()).keyGraceMs, 3_600_000);
+  const updatedSys = await api.setSystemSettings({ keyGraceMs: 120_000 });
+  assert.equal(updatedSys.keyGraceMs, 120_000);
+  assert.ok((await api.listSystemAudit()).total > 0);
+  assert.equal((await api.getOidc()).enabled, false);
 
   // Key rotation and revocation, then disabling the application.
   const rotated = await api.rotateKey('qfli', 'api', { graceMs: 60000 });
@@ -102,7 +108,7 @@ test('the admin UI client drives the real service end to end', async t => {
 
 test('the admin UI client refuses to build a tenant URL without a selected application', async () => {
   const realFetch = globalThis.fetch;
-  globalThis.window = { location: { origin: 'http://127.0.0.1:4310' } };
+  globalThis.window = { location: { origin: 'http://127.0.0.1:15162' } };
   globalThis.fetch = async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   try {
     const { api, setCurrentApp } = await import('../../public/admin/js/api.js');

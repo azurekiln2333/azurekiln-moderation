@@ -4,40 +4,113 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>审核服务管理后台</title>
+<meta name="color-scheme" content="light dark">
+<title>AzureKiln Moderation · 内容审核控制台</title>
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./admin.css">
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要内容</a>
-<div id="app" class="app" data-state="loading">
-  <header class="topbar" id="topbar" hidden>
-    <span class="brand">审核服务管理后台</span>
-    <nav class="topnav" id="topnav" aria-label="主导航">
-      <a href="#/apps">应用与密钥</a>
-      <a href="#/keywords">词库</a>
-      <a href="#/ip-rules">IP 规则</a>
-      <a href="#/scenes">先审后发</a>
-      <a href="#/reviews">审核队列</a>
-      <a href="#/reports">举报</a>
-      <a href="#/audit">审计日志</a>
-      <a href="#/admins">管理员</a>
-    </nav>
-    <div class="account">
-      <label class="app-select" hidden>
-        <span>应用</span>
-        <select id="app-select"></select>
-      </label>
-      <span class="whoami" id="whoami"></span>
-      <button type="button" class="button" id="logout" hidden>退出</button>
+<div id="app" class="app-shell" data-state="loading" data-mode="auth">
+  <aside class="sidebar" id="sidebar" aria-label="主导航" hidden>
+    <div class="sidebar-brand">
+      <a class="brand-link" href="#/dashboard">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true">
+          <path d="M7 27V15.5a9 9 0 0 1 18 0V27"/>
+          <path d="M3 27h26"/>
+          <path d="M11.5 14.5h9"/>
+          <path class="mark-ember" d="M11.5 19h5.5" stroke-width="2.8" stroke-linecap="butt"/>
+          <path d="M11.5 23h9"/>
+        </svg>
+        <span class="brand-copy">
+          <strong class="brand-title">AzureKiln</strong>
+          <span class="brand-sub">内容审核控制台</span>
+        </span>
+      </a>
     </div>
-  </header>
-  <main id="main" class="main" tabindex="-1">
-    <p class="muted" id="boot">正在加载…</p>
-  </main>
-  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+    <nav class="sidebar-nav" id="topnav" aria-label="控制台导航">
+      <div class="nav-group">
+        <p class="nav-group-title">总览</p>
+        <a class="nav-item" href="#/dashboard" data-nav="/dashboard" data-icon="dashboard"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">控制台总览</span></a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group-title">接入管理</p>
+        <a class="nav-item" href="#/apps" data-nav="/apps" data-icon="apps"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">应用与密钥</span></a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group-title">内容安全</p>
+        <a class="nav-item" href="#/keywords" data-nav="/keywords" data-icon="dictionary"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">词库</span></a>
+        <a class="nav-item" href="#/ip-rules" data-nav="/ip-rules" data-icon="shield"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">IP 规则</span></a>
+        <a class="nav-item" href="#/scenes" data-nav="/scenes" data-icon="toggle"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">先审后发</span></a>
+        <a class="nav-item" href="#/reviews" data-nav="/reviews" data-icon="queue"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">审核队列</span><span class="nav-badge" id="badge-reviews" hidden></span></a>
+        <a class="nav-item" href="#/reports" data-nav="/reports" data-icon="flag"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">举报</span><span class="nav-badge" id="badge-reports" hidden></span></a>
+        <a class="nav-item" href="#/audit" data-nav="/audit" data-icon="history"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">审计日志</span></a>
+      </div>
+      <div class="nav-group" id="nav-group-system" hidden>
+        <p class="nav-group-title">系统与权限</p>
+        <a class="nav-item" href="#/admins" data-nav="/admins" data-icon="users"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">管理员</span></a>
+        <a class="nav-item" href="#/settings" data-nav="/settings" data-icon="settings"><span class="nav-icon" aria-hidden="true"></span><span class="nav-label">系统与 SSO 设置</span></a>
+      </div>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="sidebar-version" id="sidebar-version">v1.0.0</span>
+      <span class="sidebar-status">服务在线</span>
+    </div>
+  </aside>
+
+  <div class="sidebar-overlay" id="sidebar-overlay" hidden></div>
+
+  <div class="shell-body">
+    <header class="topbar" id="topbar" hidden>
+      <div class="topbar-start">
+        <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="折叠或展开导航栏" title="折叠或展开导航栏"></button>
+        <div class="breadcrumb" id="breadcrumb" aria-label="当前位置">
+          <span class="breadcrumb-section" id="breadcrumb-section">总览</span>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span class="breadcrumb-current" id="breadcrumb-current">控制台总览</span>
+        </div>
+      </div>
+      <div class="topbar-end">
+        <label class="app-switcher" id="app-switcher" hidden>
+          <span class="app-switcher-dot" aria-hidden="true"></span>
+          <span class="app-switcher-label">当前应用</span>
+          <select id="app-select" aria-label="选择当前应用"></select>
+        </label>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换主题"></button>
+        <div class="account-menu" id="account-menu">
+          <button type="button" class="account-trigger" id="account-trigger" aria-haspopup="menu" aria-expanded="false">
+            <span class="account-avatar" id="account-avatar">A</span>
+            <span class="account-meta">
+              <span class="whoami" id="whoami">未登录</span>
+              <span class="account-role" id="account-role"></span>
+            </span>
+          </button>
+          <div class="account-dropdown" id="account-dropdown" role="menu" hidden>
+            <div class="dropdown-header">
+              <strong id="dropdown-name">—</strong>
+              <span class="small muted" id="dropdown-email"></span>
+            </div>
+            <a class="dropdown-item" role="menuitem" href="#/password">修改登录密码</a>
+            <button type="button" class="dropdown-item" role="menuitem" id="revoke-all-sessions">登出所有设备</button>
+            <div class="dropdown-divider"></div>
+            <button type="button" class="dropdown-item danger" role="menuitem" id="logout">退出登录</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="main" tabindex="-1">
+      <div class="boot-loader" id="boot">
+        <span class="spinner" aria-hidden="true"></span>
+        <p class="muted">正在加载审核服务控制台…</p>
+      </div>
+    </main>
+  </div>
 </div>
-<noscript><p class="fallback">管理后台需要启用 JavaScript。</p></noscript>
+
+<div class="modal-root" id="modal-root" hidden></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="fallback">AzureKiln 内容审核管理后台需要启用 JavaScript。</p></noscript>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

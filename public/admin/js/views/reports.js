@@ -1,51 +1,80 @@
-// User reports: accept, resolve, or reject, with an ordered handling history.
-// Content removal stays with the consuming application; this page records the outcome.
+// User reports: inspect details, review ordered handling timeline, and record outcomes.
 
-import { el, clear, badge, time, toast, errorBox, table } from '../dom.js';
+import { el, clear, field, badge, time, toast, errorBox, table } from '../dom.js';
 import { api } from '../api.js';
 import { navigate } from '../router.js';
-import { listState, withQuery, pager, load, messageOf, cellText } from './common.js';
+import { listState, withQuery, pager, load, messageOf, cellText, pageHeader, cardHead, canWrite } from './common.js';
 
-const STATUSES = ['open', 'accepted', 'resolved', 'rejected'];
-const TONE = { open: 'warn', accepted: '', resolved: 'ok', rejected: 'bad' };
-const HANDLE = ['accepted', 'resolved', 'rejected'];
+const STATUS_TABS = [
+  ['open', '待受理'],
+  ['accepted', '处理中'],
+  ['resolved', '已解决'],
+  ['rejected', '已驳回'],
+  ['', '全部']
+];
+
+const STATUS_META = {
+  open: ['待受理', 'warn'],
+  accepted: ['处理中', 'accent'],
+  resolved: ['已解决', 'ok'],
+  rejected: ['已驳回', 'bad']
+};
 
 function statusBadge(status) {
-  return badge(status ?? '—', TONE[status] ?? '');
+  const [label, tone] = STATUS_META[status] ?? [status ?? '—', ''];
+  return badge(label, tone);
 }
 
-function detailPanel(row, onChanged) {
+function detailPanel(row, { writable, actorId, onChanged }) {
   const card = el('section', { class: 'card' },
-    el('h2', { text: `举报 ${row.id}` }),
+    cardHead(`举报详情 · ${row.id}`, `${cellText(row.targetType)} / ${cellText(row.targetId)}`, statusBadge(row.status)),
     el('dl', { class: 'detail' },
-      el('dt', { text: '目标' }), el('dd', { text: `${cellText(row.targetType)} / ${cellText(row.targetId)}` }),
-      el('dt', { text: '举报人' }), el('dd', { text: cellText(row.reporterId) }),
-      el('dt', { text: '理由' }), el('dd', { text: cellText(row.reason) }),
-      el('dt', { text: '状态' }), el('dd', {}, statusBadge(row.status)),
-      el('dt', { text: '提交时间' }), el('dd', {}, time(row.createdAt)))
+      el('div', {}, el('dt', { text: '被举报目标' }), el('dd', { class: 'mono', text: `${cellText(row.targetType)} / ${cellText(row.targetId)}` })),
+      el('div', {}, el('dt', { text: '举报人' }), el('dd', { text: cellText(row.reporterId) })),
+      el('div', {}, el('dt', { text: '提交时间' }), el('dd', {}, time(row.createdAt))),
+      el('div', {}, el('dt', { text: '最后更新' }), el('dd', {}, time(row.updatedAt)))
+    ),
+    el('div', { class: 'stack' },
+      el('h3', { text: '举报理由' }),
+      el('pre', { class: 'payload', text: cellText(row.reason) })
+    )
   );
+
   const history = Array.isArray(row.history) ? row.history : [];
-  card.append(el('h2', { text: '处理记录' }),
+  card.append(
+    el('h3', { text: '处理时间线' }),
     table([
       { label: '时间', render: event => time(event.createdAt) },
       { label: '状态', render: event => statusBadge(event.status) },
       { label: '处理人', render: event => cellText(event.actorId) },
-      { label: '结论', render: event => cellText(event.result) }
-    ], history, { empty: '还没有处理记录' }));
+      { label: '处理结论', render: event => cellText(event.result) }
+    ], history, { empty: '尚无处理记录' })
+  );
 
-  if (row.status !== 'resolved' && row.status !== 'rejected') {
-    const status = el('select', {}, HANDLE.map(value => el('option', { value, text: value,
-      selected: value === 'accepted' })));
-    const result = el('input', { maxlength: '2000', placeholder: '处理结论（1..2000 字符）', required: true });
+  if (writable && row.status !== 'resolved' && row.status !== 'rejected') {
+    const statusSelect = el('select', {},
+      el('option', { value: 'accepted', text: '受理（accepted）', selected: row.status === 'open' }),
+      el('option', { value: 'resolved', text: '已解决（resolved，终态）', selected: row.status === 'accepted' }),
+      el('option', { value: 'rejected', text: '驳回举报（rejected，终态）' })
+    );
+    const resultInput = el('input', { maxlength: '2000', placeholder: '请输入处理结论（1–2000 字符）', required: true });
     const feedback = el('div');
-    const submit = el('button', { type: 'button', class: 'button primary', text: '提交处理' });
+    const submit = el('button', { type: 'button', class: 'button primary', text: '提交处理记录' });
+
     submit.addEventListener('click', async () => {
       clear(feedback);
-      if (result.value.trim() === '') { feedback.append(errorBox('请填写处理结论')); return; }
+      if (!resultInput.value.trim()) {
+        feedback.append(errorBox('请填写处理结论'));
+        return;
+      }
       submit.disabled = true;
       try {
-        await api.handleReport(row.id, { status: status.value, result: result.value.trim() });
-        toast('已记录处理结果', 'ok');
+        await api.handleReport(row.id, {
+          status: statusSelect.value,
+          result: resultInput.value.trim(),
+          actorId: actorId || 'admin'
+        });
+        toast('已记录举报处理结果', 'ok');
         onChanged();
       } catch (error) {
         feedback.append(errorBox(messageOf(error)));
@@ -53,42 +82,56 @@ function detailPanel(row, onChanged) {
         submit.disabled = false;
       }
     });
-    card.append(el('h2', { text: '处理' }),
-      el('div', { class: 'inline' },
-        el('label', {}, el('span', { text: '处理结果' }), status),
-        el('label', { class: 'grow' }, el('span', { text: '结论' }), result)),
-      feedback,
-      el('div', { class: 'actions' }, submit));
+
+    card.append(
+      el('div', { class: 'stack' },
+        el('h3', { text: '记录处理动作' }),
+        el('div', { class: 'form-grid' },
+          field('流转状态', statusSelect),
+          field('处理结论', resultInput)
+        ),
+        feedback,
+        el('div', { class: 'actions' }, submit)
+      )
+    );
   }
   return card;
 }
 
 export async function reportsView(main, { query, ctx }) {
   const state = listState(query, { status: 'open' });
+  const writable = canWrite(ctx);
+
   await load(main, async container => {
     clear(container);
     const refresh = () => navigate(withQuery('/reports', state), { replace: true });
-    const status = el('select', {},
-      el('option', { value: '', text: '全部状态', selected: !state.status }),
-      STATUSES.map(value => el('option', { value, text: value, selected: value === state.status })));
-    const filterForm = el('form', { class: 'inline', role: 'search' },
-      el('label', {}, el('span', { text: '状态' }), status),
-      el('button', { type: 'submit', class: 'button', text: '筛选' }));
-    filterForm.addEventListener('submit', event => {
-      event.preventDefault();
-      navigate(withQuery('/reports', { ...state, status: status.value, offset: 0 }));
-    });
 
-    const result = await api.listReports({ limit: state.limit, offset: state.offset,
-      status: state.status || undefined });
+    const tabs = el('div', { class: 'tabs' },
+      STATUS_TABS.map(([value, label]) => el('button', {
+        type: 'button',
+        class: `tab${state.status === value ? ' active' : ''}`,
+        text: label,
+        onclick: () => navigate(withQuery('/reports', { ...state, status: value, offset: 0 }))
+      }))
+    );
+
+    const result = await api.listReports({
+      limit: state.limit,
+      offset: state.offset,
+      status: state.status || undefined
+    });
     const items = result.items ?? [];
     const detailHost = el('div');
 
     const open = async id => {
-      clear(detailHost).append(el('p', { class: 'muted', text: '正在加载举报…' }));
+      clear(detailHost).append(el('div', { class: 'card' }, el('p', { class: 'muted', text: '正在加载举报详情…' })));
       try {
         const row = await api.getReport(id);
-        clear(detailHost).append(detailPanel(row, refresh));
+        clear(detailHost).append(detailPanel(row, {
+          writable,
+          actorId: ctx.session?.username,
+          onChanged: refresh
+        }));
         detailHost.scrollIntoView({ block: 'start' });
       } catch (error) {
         clear(detailHost).append(errorBox(messageOf(error)));
@@ -96,20 +139,31 @@ export async function reportsView(main, { query, ctx }) {
     };
 
     container.append(
-      el('h1', { text: '举报' }),
-      el('p', { class: 'lede', text: `当前应用 ${ctx.appId ?? ''}。内容下架仍由业务方管理员执行，这里只记录受理与结论。` }),
-      el('section', { class: 'card' }, filterForm,
+      pageHeader({
+        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
+        title: '用户举报处理',
+        description: '记录举报受理与最终结论（保留至少 365 天）。实际内容下架由消费侧业务系统完成。'
+      }),
+      el('section', { class: 'card' },
+        cardHead('举报列表', `共 ${result.total} 条记录`, tabs),
         table([
           { label: '提交时间', render: row => time(row.createdAt) },
-          { label: '目标', render: row => el('span', {},
-            el('span', { class: 'mono', text: cellText(row.targetType) }), ' / ', cellText(row.targetId)) },
+          { label: '目标', render: row => el('span', { class: 'mono', text: `${cellText(row.targetType)} / ${cellText(row.targetId)}` }) },
           { label: '举报人', render: row => cellText(row.reporterId) },
-          { label: '理由', render: row => cellText(row.reason) },
+          { label: '理由摘要', render: row => cellText(row.reason) },
           { label: '状态', render: row => statusBadge(row.status) },
-          { label: '操作', render: row => el('button', { type: 'button', class: 'button small', text: '处理',
-            onclick: () => open(row.id) }) }
-        ], items, { empty: '没有举报' }),
-        pager(result, offset => navigate(withQuery('/reports', { ...state, offset })))),
+          {
+            label: '操作',
+            render: row => el('button', {
+              type: 'button',
+              class: 'button small primary',
+              text: row.status === 'resolved' || row.status === 'rejected' ? '查看' : '处理',
+              onclick: () => open(row.id)
+            })
+          }
+        ], items, { empty: '当前状态下没有举报记录' }),
+        pager(result, offset => navigate(withQuery('/reports', { ...state, offset })))
+      ),
       detailHost
     );
     return container;

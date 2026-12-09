@@ -1,12 +1,17 @@
-// Hash router. Hash-based routing keeps the bundle a pure static asset: the server only
-// has to serve index.html at /admin/ and never needs a catch-all route.
+// Hash router. Keeps the admin UI a pure static bundle served from `/admin/`.
 
 const routes = [];
 let notFound = null;
 let onNavigate = () => {};
 
 export function route(path, handler, options = {}) {
-  routes.push({ path, handler, title: options.title ?? '', chrome: options.chrome !== false });
+  routes.push({
+    path,
+    handler,
+    title: options.title ?? '',
+    section: options.section ?? '',
+    chrome: options.chrome !== false
+  });
 }
 
 export function setNotFound(handler) {
@@ -58,7 +63,7 @@ export function render() {
   const path = currentPath();
   const segments = splitPath(path);
   const found = match(segments);
-  const view = found ? found.entry : notFound ? { handler: notFound, title: '', chrome: false, params: {} } : null;
+  const view = found ? found.entry : notFound ? { handler: notFound, title: '', section: '', chrome: false } : null;
   if (!view) return;
   const params = found ? found.params : {};
   onNavigate({ ...view, params, path, query: queryOf(path) });
@@ -69,7 +74,6 @@ export function start() {
   if (!window.location.hash) window.history.replaceState(null, '', '#/');
   render();
 }
-
 
 export function highlightNav(activePath) {
   const nav = document.getElementById('topnav');

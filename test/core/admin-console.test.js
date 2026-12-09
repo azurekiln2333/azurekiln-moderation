@@ -55,6 +55,8 @@ test('the console serves its shell and rejects unknown asset paths', async t => 
     assert.equal(redirect.headers.get('location'), target, path);
   }
   assert.equal((await fetch(`${c.base}/admin/index.html`)).status, 200);
+  assert.equal((await fetch(`${c.base}/admin/js/views/dashboard.js`)).status, 200);
+  assert.equal((await fetch(`${c.base}/admin/js/views/settings.js`)).status, 200);
 });
 
 test('setup is one-time, then the operator can sign in and manage applications', async t => {

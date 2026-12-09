@@ -70,6 +70,18 @@ test('admin UI assets are served by extension and unknown paths are refused', as
   assert.match(module.headers.get('content-type'), /javascript/u);
   assert.match(module.body, /from '\.\/api\.js'/u);
 
+  const viewModule = await request('/admin/js/views/settings.js');
+  assert.equal(viewModule.status, 200);
+  assert.match(viewModule.headers.get('content-type'), /javascript/u);
+
+  const loginErr = await request('/admin/login?error=oidc_state', { redirect: 'manual' });
+  assert.equal(loginErr.status, 302);
+  assert.equal(loginErr.headers.get('location'), '/admin/#/login?error=oidc_state');
+
+  const legacyLogin = await request('/admin/login.html?error=oidc', { redirect: 'manual' });
+  assert.equal(legacyLogin.status, 302);
+  assert.equal(legacyLogin.headers.get('location'), '/admin/#/login?error=oidc');
+
   const icon = await request('/admin/favicon.svg');
   assert.equal(icon.status, 200);
   assert.match(icon.headers.get('content-type'), /svg/u);
@@ -150,11 +162,11 @@ test('the bundle never embeds credentials and only talks to the documented API b
 test('pages cover every administrative area required by the design', () => {
   const api = readAsset('js/api.js');
   for (const path of ['/setup', '/session', '/apps', '/keys', '/keywords', '/ip-rules', '/scenes',
-    '/reviews', '/reports', '/audit', '/admins']) {
+    '/reviews', '/reports', '/audit', '/admins', '/settings/system', '/settings/oidc', '/dashboard']) {
     assert.ok(api.includes(`'${path}`) || api.includes(`/${path.slice(1)}`), `api.js is missing ${path}`);
   }
   const html = readAsset('index.html');
-  for (const marker of ['应用与密钥', '词库', 'IP 规则', '先审后发', '审核队列', '举报', '审计日志', '管理员']) {
+  for (const marker of ['控制台总览', '应用与密钥', '词库', 'IP 规则', '先审后发', '审核队列', '举报', '审计日志', '管理员', '系统与 SSO 设置']) {
     assert.ok(html.includes(marker), `navigation is missing ${marker}`);
   }
   const auth = readAsset('js/views/auth.js');
@@ -173,7 +185,7 @@ test('every bundle module parses as an ES module', () => {
 test('the API client attaches the CSRF token to unsafe methods and drops it on 401', async () => {
   const calls = [];
   const responses = [];
-  globalThis.window = { location: { origin: 'http://127.0.0.1:4310' } };
+  globalThis.window = { location: { origin: 'http://127.0.0.1:15162' } };
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
     const next = responses.shift();
@@ -188,7 +200,7 @@ test('the API client attaches the CSRF token to unsafe methods and drops it on 4
     responses.push({ status: 201, body: { app: { appId: 'alpha' } } });
     const created = await api.createApp({ appId: 'alpha' });
     assert.deepEqual(created, { app: { appId: 'alpha' } });
-    assert.equal(calls[0].url, 'http://127.0.0.1:4310/admin/api/apps');
+    assert.equal(calls[0].url, 'http://127.0.0.1:15162/admin/api/apps');
     assert.equal(calls[0].init.method, 'POST');
     assert.equal(calls[0].init.credentials, 'same-origin');
     assert.equal(calls[0].init.headers['X-CSRF-Token'], undefined);
@@ -226,7 +238,7 @@ test('the API client attaches the CSRF token to unsafe methods and drops it on 4
     calls.length = 0;
     responses.push({ status: 200, body: { items: [], total: 0, limit: 50, offset: 0 } });
     await api.listKeywords({ limit: 50 });
-    assert.equal(calls[0].url, 'http://127.0.0.1:4310/admin/api/apps/app-1/keywords?limit=50');
+    assert.equal(calls[0].url, 'http://127.0.0.1:15162/admin/api/apps/app-1/keywords?limit=50');
 
     // The session payload is normalised for the views.
     calls.length = 0;
@@ -251,7 +263,7 @@ test('the API client attaches the CSRF token to unsafe methods and drops it on 4
 });
 
 test('word import parsing accepts lines, comma lists, and JSON payloads', async () => {
-  globalThis.window = { location: { origin: 'http://127.0.0.1:4310' } };
+  globalThis.window = { location: { origin: 'http://127.0.0.1:15162' } };
   try {
     const { parseWords } = await import('../../public/admin/js/views/keywords.js');
     assert.deepEqual(parseWords('甲\n乙\n'), ['甲', '乙']);
@@ -266,7 +278,7 @@ test('word import parsing accepts lines, comma lists, and JSON payloads', async 
 });
 
 test('list state round-trips through the hash query string', async () => {
-  globalThis.window = { location: { origin: 'http://127.0.0.1:4310' } };
+  globalThis.window = { location: { origin: 'http://127.0.0.1:15162' } };
   try {
     const { listState, withQuery } = await import('../../public/admin/js/views/common.js');
     const state = listState(new URLSearchParams('category=custom&offset=50&limit=25'), { category: '' });

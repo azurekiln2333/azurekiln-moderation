@@ -1,112 +1,164 @@
-// IP / CIDR / region deny rules for the selected application. All rules are deny rules;
-// an address that matches no enabled rule is allowed.
+// IP / CIDR / region deny rules for the selected application.
 
-import { el, clear, badge, time, toast, errorBox, table } from '../dom.js';
+import { el, clear, badge, time, toast, errorBox, table, confirmDialog } from '../dom.js';
 import { api } from '../api.js';
 import { navigate } from '../router.js';
-import { listState, withQuery, pager, load, messageOf, cellText } from './common.js';
+import { listState, withQuery, pager, load, messageOf, cellText, pageHeader, cardHead, canWrite } from './common.js';
 
-const TYPES = ['ip', 'cidr', 'region'];
+const TYPES = [
+  ['ip', 'IP 地址'],
+  ['cidr', 'CIDR 网段'],
+  ['region', '地区代码']
+];
 
-function typeSelect(selected) {
-  return el('select', {}, TYPES.map(type => el('option', { value: type, text: type, selected: type === selected })));
-}
+const PLACEHOLDERS = {
+  ip: '192.0.2.1 或 2001:db8::1',
+  cidr: '192.0.2.0/24 或 2001:db8::/32',
+  region: 'CN 或 CN-44（需配置本地地区解析器）'
+};
 
-function createForm(refresh) {
-  const type = typeSelect('ip');
-  const value = el('input', { required: true, maxlength: '128', placeholder: '192.0.2.1 / 192.0.2.0/24 / CN-44' });
-  const reason = el('input', { maxlength: '500', placeholder: '可选，记录拦截原因' });
-  const submit = el('button', { type: 'submit', class: 'button primary', text: '添加规则' });
-  const feedback = el('div');
-  type.addEventListener('change', () => {
-    value.placeholder = type.value === 'region' ? 'CN 或 CN-44'
-      : type.value === 'cidr' ? '192.0.2.0/24 或 2001:db8::/32' : '192.0.2.1 或 2001:db8::1';
-  });
-  const form = el('form', { class: 'stack', novalidate: true },
-    el('div', { class: 'inline' },
-      el('label', {}, el('span', { text: '类型' }), type),
-      el('label', { class: 'grow' }, el('span', { text: '值' }), value),
-      el('label', { class: 'grow' }, el('span', { text: '原因' }), reason)),
-    feedback,
-    el('div', { class: 'actions' }, submit));
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    clear(feedback);
-    submit.disabled = true;
-    try {
-      await api.createIpRule({ type: type.value, value: value.value.trim(),
-        reason: reason.value.trim() || undefined, enabled: true });
-      value.value = '';
-      reason.value = '';
-      toast('规则已添加', 'ok');
-      refresh();
-    } catch (error) {
-      feedback.append(errorBox(messageOf(error)));
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  return form;
+function typeSelect(selected, includeAll = false) {
+  return el('select', {},
+    includeAll ? el('option', { value: '', text: '全部类型', selected: !selected }) : null,
+    TYPES.map(([value, label]) => el('option', { value, text: `${label} (${value})`, selected: value === selected }))
+  );
 }
 
 export async function ipRulesView(main, { query, ctx }) {
-  const state = listState(query, { type: '', q: '' });
+  const state = listState(query, { type: '' });
+  const writable = canWrite(ctx);
+
   await load(main, async container => {
     clear(container);
     const refresh = () => navigate(withQuery('/ip-rules', state), { replace: true });
-    const search = el('input', { value: state.q ?? '', placeholder: '按规则值或原因搜索' });
-    const type = el('select', {},
-      el('option', { value: '', text: '全部类型', selected: !state.type }),
-      TYPES.map(item => el('option', { value: item, text: item, selected: item === state.type })));
-    const filterForm = el('form', { class: 'inline', role: 'search' },
-      el('label', { class: 'grow' }, el('span', { text: '搜索' }), search),
-      el('label', {}, el('span', { text: '类型' }), type),
-      el('button', { type: 'submit', class: 'button', text: '筛选' }));
-    filterForm.addEventListener('submit', event => {
-      event.preventDefault();
-      navigate(withQuery('/ip-rules', { ...state, q: search.value.trim(), type: type.value, offset: 0 }));
-    });
 
-    const result = await api.listIpRules({ limit: state.limit, offset: state.offset,
-      type: state.type || undefined, q: state.q || undefined });
-    const items = result.items ?? [];
+    let createCard = null;
+    if (writable) {
+      const typeInput = typeSelect('ip');
+      const valueInput = el('input', { required: true, maxlength: '128', placeholder: PLACEHOLDERS.ip });
+      const reasonInput = el('input', { maxlength: '500', placeholder: '可选，记录封禁原因' });
+      const submit = el('button', { type: 'submit', class: 'button primary', text: '添加拒绝规则' });
+      const feedback = el('div');
+
+      typeInput.addEventListener('change', () => {
+        valueInput.placeholder = PLACEHOLDERS[typeInput.value] ?? PLACEHOLDERS.ip;
+      });
+
+      const form = el('form', { class: 'stack', novalidate: true },
+        el('div', { class: 'inline' },
+          el('label', {}, el('span', { class: 'field-label', text: '规则类型' }), typeInput),
+          el('label', { class: 'grow' }, el('span', { class: 'field-label', text: '规则值' }), valueInput),
+          el('label', { class: 'grow' }, el('span', { class: 'field-label', text: '拦截原因（可选）' }), reasonInput),
+          submit
+        ),
+        feedback
+      );
+
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        clear(feedback);
+        if (!valueInput.value.trim()) {
+          feedback.append(errorBox('请输入规则值'));
+          return;
+        }
+        submit.disabled = true;
+        try {
+          await api.createIpRule({
+            type: typeInput.value,
+            value: valueInput.value.trim(),
+            reason: reasonInput.value.trim() || undefined,
+            enabled: true
+          });
+          valueInput.value = '';
+          reasonInput.value = '';
+          toast('IP 规则已添加', 'ok');
+          refresh();
+        } catch (error) {
+          feedback.append(errorBox(messageOf(error)));
+        } finally {
+          submit.disabled = false;
+        }
+      });
+
+      createCard = el('section', { class: 'card' },
+        cardHead('新增拒绝规则', '所有规则均为黑名单拒绝规则；未命中任何启用规则的地址默认放行。'),
+        form
+      );
+    }
+
+    const result = await api.listIpRules({ limit: state.limit, offset: state.offset });
+    const allItems = result.items ?? [];
+    const items = state.type ? allItems.filter(row => row.type === state.type) : allItems;
+
+    const tabs = el('div', { class: 'tabs' },
+      [['', '全部'], ...TYPES].map(([value, label]) => el('button', {
+        type: 'button',
+        class: `tab${state.type === value ? ' active' : ''}`,
+        text: label,
+        onclick: () => navigate(withQuery('/ip-rules', { ...state, type: value, offset: 0 }))
+      }))
+    );
 
     container.append(
-      el('h1', { text: 'IP 规则' }),
-      el('p', { class: 'lede', text: `当前应用 ${ctx.appId ?? ''}。规则全部为拒绝规则，未命中任何启用规则时放行。` }),
-      el('section', { class: 'card' }, el('h2', { text: '新增规则' }), createForm(refresh)),
-      el('section', { class: 'card' }, filterForm,
+      pageHeader({
+        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
+        title: 'IP 与地区规则',
+        description: '支持 IPv4 / IPv6 单地址、CIDR 网段以及大写地区代码（如 CN、CN-44）。IPv4 映射的 IPv6 地址会自动匹配 IPv4 规则。'
+      }),
+      createCard,
+      el('section', { class: 'card' },
+        cardHead('规则列表', `共 ${result.total} 条规则`, tabs),
         table([
-          { label: '类型', render: row => badge(cellText(row.type)) },
-          { label: '值', render: row => el('span', { class: 'mono', text: cellText(row.value) }) },
+          { label: '类型', render: row => badge(row.type, 'accent') },
+          { label: '规则值', render: row => el('span', { class: 'mono', text: cellText(row.value) }) },
           { label: '原因', render: row => cellText(row.reason) },
-          { label: '状态', render: row => row.enabled === false ? badge('已停用', 'bad') : badge('启用', 'ok') },
+          { label: '状态', render: row => row.enabled === false ? badge('已停用', 'bad') : badge('启用中', 'ok') },
           { label: '更新时间', render: row => time(row.updatedAt ?? row.createdAt) },
-          { label: '操作', render: row => actions(row, refresh) }
-        ], items, { empty: '还没有规则' }),
-        pager(result, offset => navigate(withQuery('/ip-rules', { ...state, offset }))))
+          { label: '操作', render: row => ruleActions(row, writable, refresh) }
+        ], items, { empty: '还没有配置 IP 规则' }),
+        pager(result, offset => navigate(withQuery('/ip-rules', { ...state, offset })))
+      )
     );
     return container;
   });
 }
 
-function actions(row, refresh) {
-  const toggle = el('button', { type: 'button', class: 'button small',
+function ruleActions(row, writable, refresh) {
+  if (!writable) return el('span', { class: 'muted small', text: '只读' });
+  const toggle = el('button', {
+    type: 'button',
+    class: 'button small',
     text: row.enabled === false ? '启用' : '停用',
     onclick: async () => {
       try {
         await api.updateIpRule(row.id, { enabled: row.enabled === false });
+        toast(row.enabled === false ? '规则已启用' : '规则已停用', 'ok');
         refresh();
-      } catch (error) { toast(messageOf(error), 'error'); }
-    } });
-  const remove = el('button', { type: 'button', class: 'button small danger', text: '删除',
+      } catch (error) {
+        toast(messageOf(error), 'error');
+      }
+    }
+  });
+  const remove = el('button', {
+    type: 'button',
+    class: 'button small danger',
+    text: '删除',
     onclick: async () => {
-      if (!window.confirm(`删除规则 ${row.value}？`)) return;
+      const ok = await confirmDialog({
+        title: '删除 IP 规则',
+        message: `确认删除 ${row.type} 规则「${row.value}」？`,
+        confirmText: '确认删除',
+        danger: true
+      });
+      if (!ok) return;
       try {
         await api.deleteIpRule(row.id);
-        toast('已删除', 'ok');
+        toast('规则已删除', 'ok');
         refresh();
-      } catch (error) { toast(messageOf(error), 'error'); }
-    } });
+      } catch (error) {
+        toast(messageOf(error), 'error');
+      }
+    }
+  });
   return el('div', { class: 'actions' }, toggle, remove);
 }

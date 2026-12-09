@@ -1,8 +1,7 @@
 // Admin UI API client — the only module that knows the admin API shape.
-// It maps the view-level operations onto the frozen contract in
-// docs/proposals/dynamic-config-contract.md (§5). Views never build URLs.
+// Views never construct URLs manually.
 //
-// Conventions from the contract:
+// Conventions:
 //   * the session cookie authenticates every call; the CSRF token travels in
 //     `X-CSRF-Token` on writes and is returned by `GET /admin/api/session`;
 //   * tenant resources live under `/admin/api/apps/:appId/...`, so the client
@@ -22,7 +21,7 @@ export class ApiError extends Error {
 
 const enc = encodeURIComponent;
 
-/** Path templates for the endpoints documented in the contract. */
+/** Path templates for the admin console API. */
 export const ENDPOINTS = {
   setup: '/setup',
   authConfig: '/auth/config',
@@ -31,6 +30,8 @@ export const ENDPOINTS = {
   revokeAll: '/session/revoke-all',
   oidcStart: '/auth/oidc/start',
   meta: '/meta',
+  dashboard: '/dashboard',
+  systemAudit: '/audit',
   apps: '/apps',
   app: id => `/apps/${enc(id)}`,
   appKeys: id => `/apps/${enc(id)}/keys`,
@@ -54,7 +55,9 @@ export const ENDPOINTS = {
   admins: '/admins',
   admin: id => `/admins/${enc(id)}`,
   adminPassword: id => `/admins/${enc(id)}/password`,
-  oidcSettings: '/settings/oidc'
+  systemSettings: '/settings/system',
+  oidcSettings: '/settings/oidc',
+  oidcTest: '/settings/oidc/test'
 };
 
 let csrfToken = null;
@@ -80,7 +83,7 @@ export function getCurrentApp() {
 
 function appScoped() {
   if (!currentApp) {
-    throw new ApiError(400, 'no_app_selected', '请先在“应用与密钥”中选择一个应用');
+    throw new ApiError(400, 'no_app_selected', '请先在“应用与密钥”中创建或选择一个应用');
   }
   return currentApp;
 }
@@ -122,7 +125,7 @@ async function loadSession() {
   const admin = body.admin ?? {};
   let apps = [];
   try {
-    const listed = await request(ENDPOINTS.apps);
+    const listed = await request(ENDPOINTS.apps, { query: { limit: 100, offset: 0 } });
     apps = Array.isArray(listed?.items) ? listed.items : [];
   } catch { /* a role without app visibility still gets a session */ }
   return {
@@ -130,6 +133,7 @@ async function loadSession() {
     username: admin.username,
     role: admin.role,
     displayName: admin.displayName,
+    email: admin.email ?? null,
     admin,
     apps,
     appId: currentApp
@@ -161,8 +165,13 @@ export const api = {
   authConfig: () => request(ENDPOINTS.authConfig),
   setupStatus: () => request(ENDPOINTS.setup),
   bootstrapStatus: () => request(ENDPOINTS.setup),
-  bootstrap: (body = {}) => request(ENDPOINTS.setup, { method: 'POST', body }),
+  bootstrap: async (body = {}) => {
+    const result = await request(ENDPOINTS.setup, { method: 'POST', body });
+    if (result?.csrfToken) setCsrfToken(result.csrfToken);
+    return result;
+  },
   meta: () => request(ENDPOINTS.meta),
+  dashboard: query => request(ENDPOINTS.dashboard, { query }),
 
   // --- applications and keys ----------------------------------------------
   listApps: query => request(ENDPOINTS.apps, { query }),
@@ -170,8 +179,10 @@ export const api = {
   getApp: id => request(ENDPOINTS.app(id)),
   updateApp: (id, body) => request(ENDPOINTS.app(id), { method: 'PATCH', body }),
   deleteApp: id => request(ENDPOINTS.app(id), { method: 'DELETE' }),
-  setAppEnabled: (id, enabled) => request(ENDPOINTS.app(id), { method: 'PATCH',
-    body: { status: enabled ? 'active' : 'disabled' } }),
+  setAppEnabled: (id, enabled) => request(ENDPOINTS.app(id), {
+    method: 'PATCH',
+    body: { status: enabled ? 'active' : 'disabled' }
+  }),
   listKeys: id => request(ENDPOINTS.appKeys(id)),
   issueKeys: (id, body) => request(ENDPOINTS.appKeys(id), { method: 'POST', body }),
   rotateKey: (id, _kind, body) => request(ENDPOINTS.rotateKeys(id), { method: 'POST', body }),
@@ -208,6 +219,7 @@ export const api = {
 
   // --- audit ---------------------------------------------------------------
   listAudit: query => request(ENDPOINTS.audit(appScoped()), { query }),
+  listSystemAudit: query => request(ENDPOINTS.systemAudit, { query }),
 
   // --- administrators ------------------------------------------------------
   listAdmins: query => request(ENDPOINTS.admins, { query }),
@@ -216,8 +228,11 @@ export const api = {
   resetAdminPassword: (id, body) => request(ENDPOINTS.adminPassword(id), { method: 'POST', body }),
   deleteAdmin: id => request(ENDPOINTS.admin(id), { method: 'DELETE' }),
 
-  // --- optional OIDC -------------------------------------------------------
+  // --- system settings & OIDC/SSO ------------------------------------------
+  getSystemSettings: () => request(ENDPOINTS.systemSettings),
+  setSystemSettings: body => request(ENDPOINTS.systemSettings, { method: 'PUT', body }),
   getOidc: () => request(ENDPOINTS.oidcSettings),
   setOidc: body => request(ENDPOINTS.oidcSettings, { method: 'PUT', body }),
+  testOidc: body => request(ENDPOINTS.oidcTest, { method: 'POST', body }),
   deleteOidc: () => request(ENDPOINTS.oidcSettings, { method: 'DELETE' })
 };

@@ -1,209 +1,415 @@
-// Applications and their api/admin keys: create, rename, enable/disable, rotate, revoke.
-// Plaintext key material is shown exactly once, at creation or rotation, and is never
-// re-fetched from the server afterwards.
+// Applications and their api/admin keys: create, rename, enable/disable,
+// inspect keys, rotate with grace window, revoke, and delete.
 
-import { el, clear, badge, time, toast, errorBox, table } from '../dom.js';
+import { el, clear, field, badge, time, toast, errorBox, table, openModal, confirmDialog, copyText, icon } from '../dom.js';
 import { api } from '../api.js';
 import { navigate } from '../router.js';
-import { listState, withQuery, pager, load, messageOf, cellText } from './common.js';
+import { listState, withQuery, pager, load, messageOf, cellText, pageHeader, cardHead, canWrite, isSuper } from './common.js';
 
-function secretReveal(title, entries) {
-  const reveal = el('div', { class: 'secret-reveal' },
-    el('p', { class: 'small', text: `${title}（仅显示一次，请立即复制保存；关闭后无法再次查看）` }));
-  for (const [label, value] of entries) {
-    reveal.append(el('p', { class: 'small muted', text: label }));
-    reveal.append(el('code', { class: 'otp', text: value }));
-  }
-  const copy = el('button', { type: 'button', class: 'button small',
-    text: '复制全部',
-    onclick: async () => {
-      const text = entries.map(([label, value]) => `${label}\t${value}`).join('\n');
-      try {
-        await navigator.clipboard.writeText(text);
-        toast('已复制到剪贴板', 'ok');
-      } catch {
-        toast('复制失败，请手动选择文本', 'error');
-      }
-    } });
-  reveal.append(el('div', { class: 'actions' }, copy));
-  return reveal;
+const KEY_STATE = {
+  active: ['有效', 'ok'],
+  grace: ['轮换宽限中', 'warn'],
+  revoked: ['已吊销', 'bad'],
+  none: ['无有效密钥', 'bad']
+};
+
+function keyStatusBadge(label, state) {
+  const [text, tone] = KEY_STATE[state] ?? [state ?? '—', ''];
+  return badge(`${label}: ${text}`, tone);
 }
 
-function createForm(onCreated) {
-  const appId = el('input', { name: 'appId', required: true, maxlength: '64', pattern: '[A-Za-z0-9_-]+',
-    placeholder: '例如 qflistudio' });
-  const name = el('input', { name: 'name', maxlength: '128', placeholder: '可选，便于识别的名称' });
-  const note = el('input', { name: 'note', maxlength: '500', placeholder: '可选备注' });
-  const submit = el('button', { type: 'submit', class: 'button primary', text: '创建应用并签发密钥' });
+function showSecretModal({ title, appId, apiKey, adminKey, graceUntil = null, onDone }) {
+  const entries = [];
+  if (apiKey) entries.push(['API Key（用于 /v1 文本/图片/IP 检测与举报）', apiKey]);
+  if (adminKey) entries.push(['Admin Key（用于 /v1/admin/* 接口管理）', adminKey]);
+
+  const box = el('div', { class: 'secret-reveal stack' },
+    el('p', { class: 'small', text: '密钥明文仅在此处展示一次，服务端仅保存 SHA-256 散列值，关闭窗口后无法再次查看。' }),
+    graceUntil ? el('p', { class: 'small muted', text: `旧密钥将在宽限期（至 ${new Date(graceUntil).toLocaleString()}）结束后自动失效。` }) : null,
+    ...entries.map(([label, value]) => el('div', { class: 'stack' },
+      el('span', { class: 'small muted', text: label }),
+      el('code', { class: 'otp', text: value }),
+      el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'button small', onclick: () => copyText(value, '已复制密钥') }, icon('copy', 14), '复制该密钥')
+      )
+    ))
+  );
+
+  const copyAll = () => copyText(
+    [`appId=${appId}`, apiKey ? `MODERATION_API_KEY=${apiKey}` : '', adminKey ? `MODERATION_ADMIN_KEY=${adminKey}` : '']
+      .filter(Boolean).join('\n'),
+    '已复制全部凭据'
+  );
+
+  const modal = openModal({
+    title,
+    wide: true,
+    body: box,
+    footer: [
+      el('button', { type: 'button', class: 'button', onclick: copyAll }, icon('copy', 14), '复制全部'),
+      el('button', { type: 'button', class: 'button primary', text: '我已妥善保存', onclick: () => { modal.close(); onDone?.(); } })
+    ]
+  });
+}
+
+function openCreateModal(onCreated) {
+  const appIdInput = el('input', {
+    name: 'appId',
+    required: true,
+    maxlength: '64',
+    pattern: '[A-Za-z0-9_-]+',
+    placeholder: '例如 qflistudio 或 azurekiln-oauth2'
+  });
+  const nameInput = el('input', {
+    name: 'name',
+    maxlength: '128',
+    placeholder: '可选，便于识别的应用展示名'
+  });
   const feedback = el('div');
+  const submit = el('button', { type: 'submit', class: 'button primary', text: '创建并签发密钥' });
+
   const form = el('form', { class: 'stack', novalidate: true },
-    el('div', { class: 'inline' },
-      el('label', { class: 'grow' }, el('span', { text: '应用 ID（appId）' }), appId),
-      el('label', { class: 'grow' }, el('span', { text: '名称' }), name),
-      el('label', { class: 'grow' }, el('span', { text: '备注' }), note)),
-    feedback,
-    el('div', { class: 'actions' }, submit));
+    field('应用 ID（appId）', appIdInput, '1–64 个字符，仅限字母、数字、下划线和连字符，创建后不可修改'),
+    field('显示名称（可选）', nameInput),
+    feedback
+  );
+
+  const modal = openModal({
+    title: '接入新应用',
+    body: form,
+    footer: [
+      el('button', { type: 'button', class: 'button', text: '取消', onclick: () => modal.close() }),
+      submit
+    ]
+  });
+
+  submit.addEventListener('click', () => form.requestSubmit());
   form.addEventListener('submit', async event => {
     event.preventDefault();
     clear(feedback);
+    if (!appIdInput.value.trim()) {
+      feedback.append(errorBox('请填写应用 ID'));
+      return;
+    }
     submit.disabled = true;
     try {
-      const result = await api.createApp({ appId: appId.value.trim(), name: name.value.trim() || undefined,
-        note: note.value.trim() || undefined });
-      form.reset();
-      onCreated(result);
+      const result = await api.createApp({
+        appId: appIdInput.value.trim(),
+        name: nameInput.value.trim() || undefined
+      });
+      modal.close();
+      showSecretModal({
+        title: `应用 ${result.app.appId} 已创建`,
+        appId: result.app.appId,
+        apiKey: result.keys?.apiKey,
+        adminKey: result.keys?.adminKey,
+        onDone: () => onCreated(result.app)
+      });
     } catch (error) {
       feedback.append(errorBox(messageOf(error)));
     } finally {
       submit.disabled = false;
     }
   });
-  return form;
 }
 
-function enableForm(app, done) {
-  const input = el('input', { value: app.appId, maxlength: '64', required: true });
-  const submit = el('button', { type: 'submit', class: 'button primary', text: '启用' });
+function openEditModal(app, onUpdated) {
+  const nameInput = el('input', { value: app.name ?? '', maxlength: '128', placeholder: '留空则清除自定义名称' });
+  const feedback = el('div');
+  const submit = el('button', { type: 'submit', class: 'button primary', text: '保存修改' });
   const form = el('form', { class: 'stack', novalidate: true },
-    el('p', { class: 'small muted', text: '启用前会重新校验 appId 的可用性，被拒绝时不会恢复访问。' }),
-    el('label', {}, el('span', { text: '确认应用 ID' }), input),
-    el('div', { class: 'actions' }, submit,
-      el('button', { type: 'button', class: 'button', text: '取消', onclick: () => done() })));
+    field('应用 ID', el('input', { value: app.appId, readOnly: true })),
+    field('应用名称', nameInput),
+    feedback
+  );
+  const modal = openModal({
+    title: `编辑应用 · ${app.appId}`,
+    body: form,
+    footer: [
+      el('button', { type: 'button', class: 'button', text: '取消', onclick: () => modal.close() }),
+      submit
+    ]
+  });
+  submit.addEventListener('click', () => form.requestSubmit());
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    clear(feedback);
     submit.disabled = true;
     try {
-      await api.setAppEnabled(app.id ?? app.appId, true, { confirmAppId: input.value.trim() });
-      toast('应用已启用', 'ok');
-      done();
+      await api.updateApp(app.appId, { name: nameInput.value.trim() || null });
+      toast('应用信息已更新', 'ok');
+      modal.close();
+      onUpdated();
     } catch (error) {
-      toast(messageOf(error), 'error');
+      feedback.append(errorBox(messageOf(error)));
     } finally {
       submit.disabled = false;
     }
   });
-  return form;
 }
 
-export async function appsView(main, { query }) {
-  const state = listState(query, { q: '' });
+async function openKeysModal(app, writable, onChanged) {
+  const host = el('div', { class: 'stack' }, el('p', { class: 'muted', text: '正在加载密钥列表…' }));
+  const modal = openModal({
+    title: `密钥管理 · ${app.appId}`,
+    wide: true,
+    body: host,
+    footer: el('button', { type: 'button', class: 'button', text: '关闭', onclick: () => modal.close() })
+  });
+
+  const renderKeys = async () => {
+    try {
+      const res = await api.listKeys(app.appId);
+      const items = res.items ?? [];
+      clear(host);
+
+      if (writable) {
+        const graceSelect = el('select', {},
+          el('option', { value: '', text: '使用系统默认宽限期' }),
+          el('option', { value: String(15 * 60_000), text: '15 分钟' }),
+          el('option', { value: String(3_600_000), text: '1 小时' }),
+          el('option', { value: String(24 * 3_600_000), text: '24 小时' }),
+          el('option', { value: String(7 * 24 * 3_600_000), text: '7 天' })
+        );
+        const rotateBtn = el('button', {
+          type: 'button',
+          class: 'button primary',
+          text: '轮换密钥对（签发新密钥）',
+          onclick: async () => {
+            rotateBtn.disabled = true;
+            try {
+              const body = graceSelect.value ? { graceMs: Number(graceSelect.value) } : {};
+              const rotated = await api.rotateKey(app.appId, 'both', body);
+              modal.close();
+              showSecretModal({
+                title: `已轮换 ${app.appId} 密钥对`,
+                appId: app.appId,
+                apiKey: rotated.apiKey,
+                adminKey: rotated.adminKey,
+                graceUntil: rotated.graceUntil,
+                onDone: onChanged
+              });
+            } catch (error) {
+              toast(messageOf(error), 'error');
+            } finally {
+              rotateBtn.disabled = false;
+            }
+          }
+        });
+        const revokeBtn = el('button', {
+          type: 'button',
+          class: 'button danger',
+          text: '立即吊销全部有效密钥',
+          onclick: async () => {
+            const ok = await confirmDialog({
+              title: '吊销全部密钥',
+              message: `确认立即吊销应用 ${app.appId} 的全部有效与宽限期密钥？吊销后所有使用旧密钥的 /v1 请求将立即返回 401。`,
+              confirmText: '立即吊销',
+              danger: true
+            });
+            if (!ok) return;
+            try {
+              await api.revokeKey(app.appId, 'all', null, { reason: 'revoked in console' });
+              toast('已吊销该应用的全部有效密钥', 'ok');
+              onChanged();
+            } catch (error) {
+              toast(messageOf(error), 'error');
+            }
+          }
+        });
+
+        host.append(
+          el('div', { class: 'inline' },
+            el('label', { class: 'grow' }, el('span', { class: 'field-label', text: '轮换旧密钥宽限期' }), graceSelect),
+            rotateBtn,
+            revokeBtn
+          )
+        );
+      }
+
+      host.append(
+        table([
+          { label: '类型', render: row => badge(row.kind === 'admin' ? 'adminKey' : 'apiKey', row.kind === 'admin' ? 'accent' : '') },
+          { label: '状态', render: row => badge(KEY_STATE[row.status]?.[0] ?? row.status, KEY_STATE[row.status]?.[1] ?? '') },
+          { label: '签发时间', render: row => time(row.createdAt) },
+          { label: '宽限到期 / 吊销', render: row => time(row.revokedAt ?? row.expiresAt) },
+          { label: '最近使用', render: row => time(row.lastUsedAt) }
+        ], items, { empty: '该应用尚无密钥记录' })
+      );
+    } catch (error) {
+      clear(host).append(errorBox(messageOf(error)));
+    }
+  };
+
+  await renderKeys();
+}
+
+export async function appsView(main, { query, ctx }) {
+  const state = listState(query, { status: '', q: '' });
+  const writable = canWrite(ctx);
+  const superAdmin = isSuper(ctx);
+
   await load(main, async container => {
     clear(container);
-    const search = el('input', { value: state.q ?? '', placeholder: '按 appId 或名称搜索' });
-    const searchForm = el('form', { class: 'inline', role: 'search' },
-      el('label', { class: 'grow' }, el('span', { text: '搜索' }), search),
-      el('button', { type: 'submit', class: 'button', text: '查找' }));
-    searchForm.addEventListener('submit', event => {
+    const refresh = async () => {
+      if (ctx?.reloadSession) await ctx.reloadSession();
+      navigate(withQuery('/apps', state), { replace: true });
+    };
+
+    const searchInput = el('input', { value: state.q ?? '', placeholder: '按 appId 或名称搜索' });
+    const statusSelect = el('select', {},
+      el('option', { value: '', text: '全部状态', selected: !state.status }),
+      el('option', { value: 'active', text: '启用中', selected: state.status === 'active' }),
+      el('option', { value: 'disabled', text: '已停用', selected: state.status === 'disabled' })
+    );
+    const filterForm = el('form', { class: 'inline', role: 'search' },
+      el('label', { class: 'grow' }, el('span', { class: 'field-label', text: '搜索' }), searchInput),
+      el('label', {}, el('span', { class: 'field-label', text: '状态' }), statusSelect),
+      el('button', { type: 'submit', class: 'button', text: '筛选' })
+    );
+    filterForm.addEventListener('submit', event => {
       event.preventDefault();
-      navigate(withQuery('/apps', { ...state, q: search.value.trim(), offset: 0 }));
+      navigate(withQuery('/apps', { ...state, q: searchInput.value.trim(), status: statusSelect.value, offset: 0 }));
     });
 
-    const listResult = await api.listApps({ limit: state.limit, offset: state.offset, q: state.q });
+    const listResult = await api.listApps({
+      limit: state.limit,
+      offset: state.offset,
+      status: state.status || undefined,
+      q: state.q || undefined
+    });
     const items = listResult.items ?? [];
-    const reveal = el('div');
+
     container.append(
-      el('h1', { text: '应用与密钥' }),
-      el('p', { class: 'lede', text: '每个应用拥有独立词库与规则。apiKey 用于业务调用，adminKey 用于该应用的管理接口。' }),
-      el('section', { class: 'card' }, el('h2', { text: '接入新应用' }),
-        createForm(result => {
-          clear(reveal);
-          const secrets = [];
-          if (result?.apiKey) secrets.push(['apiKey', result.apiKey]);
-          if (result?.adminKey) secrets.push(['adminKey', result.adminKey]);
-          if (secrets.length === 0) {
-            toast('应用已创建，但响应中没有返回密钥，请检查接口契约', 'error');
-            return;
-          }
-          reveal.append(secretReveal(`应用 ${result.appId ?? ''} 的密钥`, secrets),
-            el('div', { class: 'actions' },
-              el('button', { type: 'button', class: 'button primary', text: '我已保存，刷新列表',
-                onclick: () => navigate(withQuery('/apps', { ...state, offset: 0 })) })));
-          reveal.scrollIntoView({ block: 'nearest' });
-        }),
-        reveal),
-      el('section', { class: 'card' }, searchForm,
+      pageHeader({
+        eyebrow: '接入管理',
+        title: '应用与密钥',
+        description: '每个应用拥有独立的敏感词库、IP 规则、先审后发策略与审计记录。所有密钥仅以散列形式保存在数据库。',
+        actions: writable
+          ? el('button', {
+              type: 'button',
+              class: 'button primary',
+              text: '接入新应用',
+              onclick: () => openCreateModal(async createdApp => {
+                if (ctx?.selectApp) ctx.selectApp(createdApp.appId, { navigateTo: null });
+                await refresh();
+              })
+            })
+          : null
+      }),
+      el('section', { class: 'card' },
+        cardHead('已接入应用', `共 ${listResult.total} 个应用`),
+        filterForm,
         table([
-          { label: '应用', render: row => el('span', { class: 'mono', text: cellText(row.appId) }) },
+          {
+            label: '应用 ID',
+            render: row => el('div', { class: 'actions' },
+              el('span', { class: 'mono', text: cellText(row.appId) }),
+              row.appId === ctx.appId ? badge('当前工作区', 'accent') : null
+            )
+          },
           { label: '名称', render: row => cellText(row.name) },
-          { label: '状态', render: row => row.enabled === false ? badge('已停用', 'bad') : badge('启用中', 'ok') },
-          { label: '密钥', render: row => keyCells(row) },
+          { label: '状态', render: row => row.status === 'disabled' ? badge('已停用', 'bad') : badge('启用中', 'ok') },
+          {
+            label: '密钥状态',
+            render: row => el('div', { class: 'actions' },
+              keyStatusBadge('API', row.keySummary?.api ?? 'none'),
+              keyStatusBadge('Admin', row.keySummary?.admin ?? 'none')
+            )
+          },
           { label: '更新时间', render: row => time(row.updatedAt) },
-          { label: '操作', render: row => appActions(row, state) }
-        ], items, { empty: '还没有应用' }),
-        pager(listResult, offset => navigate(withQuery('/apps', { ...state, offset }))))
+          {
+            label: '操作',
+            render: row => appActions(row, { ctx, writable, superAdmin, refresh })
+          }
+        ], items, { empty: '还没有接入任何应用，点击右上角“接入新应用”开始。' }),
+        pager(listResult, offset => navigate(withQuery('/apps', { ...state, offset })))
+      )
     );
     return container;
   });
 }
 
-function keyCells(row) {
-  const keys = Array.isArray(row.keys) ? row.keys : [];
-  if (keys.length === 0) return el('span', { class: 'muted small', text: '—' });
-  const list = el('div', { class: 'stack small' });
-  for (const key of keys) {
-    const label = key.kind === 'admin' ? 'adminKey' : 'apiKey';
-    const bits = [
-      el('span', { class: 'mono', text: `${label} ${key.prefix ? key.prefix + '…' : ''}` }),
-      key.revokedAt ? badge('已吊销', 'bad') : key.graceUntil ? badge('轮换宽限中', 'warn') : badge('有效', 'ok')
-    ];
-    const line = el('div', {}, ...bits);
-    list.append(el('div', {}, line,
-      el('span', { class: 'muted', text: [key.createdAt ? `签发 ${key.createdAt.slice(0, 10)}` : '',
-        key.graceUntil ? `宽限至 ${key.graceUntil.slice(0, 10)}` : ''].filter(Boolean).join(' · ') })));
-  }
-  return list;
-}
+function appActions(row, { ctx, writable, superAdmin, refresh }) {
+  const active = row.status !== 'disabled';
+  const buttons = [];
 
-function appActions(row, state) {
-  const id = row.id ?? row.appId;
-  const actions = el('div', { class: 'actions' });
-  const enabled = row.enabled !== false;
-  actions.append(el('button', { type: 'button', class: 'button small', text: '轮换 apiKey',
-    onclick: () => rotate(id, 'api', state) }));
-  actions.append(el('button', { type: 'button', class: 'button small', text: '轮换 adminKey',
-    onclick: () => rotate(id, 'admin', state) }));
-  if (enabled) {
-    actions.append(el('button', { type: 'button', class: 'button small danger', text: '停用',
-      onclick: async () => {
-        if (!window.confirm(`停用应用 ${row.appId}？停用后该应用的所有请求立即被拒绝。`)) return;
-        try {
-          await api.setAppEnabled(id, false, { reason: 'disabled in admin UI' });
-          toast('应用已停用', 'ok');
-          navigate(withQuery('/apps', state), { replace: true });
-        } catch (error) { toast(messageOf(error), 'error'); }
-      } }));
-  } else {
-    actions.append(el('button', { type: 'button', class: 'button small', text: '启用',
+  if (row.appId !== ctx.appId) {
+    buttons.push(el('button', {
+      type: 'button',
+      class: 'button small',
+      text: '设为当前',
       onclick: () => {
-        const dialog = el('dialog', { open: true }, enableForm(row, () => { dialog.close(); navigate(withQuery('/apps', state), { replace: true }); }));
-        document.body.append(dialog);
-        dialog.addEventListener('close', () => dialog.remove());
-      } }));
+        ctx.selectApp?.(row.appId, { navigateTo: null });
+        toast(`已切换当前应用为 ${row.appId}`, 'ok');
+        refresh();
+      }
+    }));
   }
-  return actions;
-}
 
-async function rotate(id, kind, state = {}) {
-  const label = kind === 'admin' ? 'adminKey' : 'apiKey';
-  const graceDays = window.prompt(`为 ${label} 签发新密钥。旧密钥保留的宽限期（天，0 表示立即吊销）：`, '7');
-  if (graceDays === null) return;
-  const days = Number(graceDays);
-  if (!Number.isFinite(days) || days < 0 || days > 30) { toast('宽限期必须是 0..30 之间的整数', 'error'); return; }
-  try {
-    const result = await api.rotateKey(id, kind, { graceDays: Math.trunc(days) });
-    const value = kind === 'admin' ? result?.adminKey : result?.apiKey;
-    if (value) {
-      const box = secretReveal(`新的 ${label}`, [[label, value]]);
-      const dialog = el('dialog', { open: true },
-        el('div', { class: 'card' }, el('h2', { text: `已轮换 ${label}` }), box,
-          el('div', { class: 'actions' },
-            el('button', { type: 'button', class: 'button primary', text: '我已保存',
-              onclick: () => { dialog.close(); navigate(withQuery('/apps', state)); } }))));
-      document.body.append(dialog);
-      dialog.addEventListener('close', () => dialog.remove());
-    }
-    toast(`${label} 已轮换`, 'ok');
-  } catch (error) {
-    toast(messageOf(error), 'error');
+  buttons.push(el('button', {
+    type: 'button',
+    class: 'button small',
+    text: '密钥管理',
+    onclick: () => openKeysModal(row, writable, refresh)
+  }));
+
+  if (writable) {
+    buttons.push(el('button', {
+      type: 'button',
+      class: 'button small',
+      text: '编辑',
+      onclick: () => openEditModal(row, refresh)
+    }));
+
+    buttons.push(el('button', {
+      type: 'button',
+      class: `button small${active ? ' danger' : ''}`,
+      text: active ? '停用' : '启用',
+      onclick: async () => {
+        if (active) {
+          const ok = await confirmDialog({
+            title: `停用应用 ${row.appId}`,
+            message: '停用后该应用的所有 /v1 请求将立即被拒绝（返回 401），已保存的词库与数据会保留。',
+            confirmText: '确认停用',
+            danger: true
+          });
+          if (!ok) return;
+        }
+        try {
+          await api.setAppEnabled(row.appId, !active);
+          toast(active ? '应用已停用' : '应用已重新启用', 'ok');
+          await refresh();
+        } catch (error) {
+          toast(messageOf(error), 'error');
+        }
+      }
+    }));
   }
+
+  if (superAdmin) {
+    buttons.push(el('button', {
+      type: 'button',
+      class: 'button small danger',
+      text: '删除',
+      onclick: async () => {
+        const ok = await confirmDialog({
+          title: `永久删除应用 ${row.appId}`,
+          message: '此操作将删除该应用的全部密钥、词库、IP 规则、审核记录和审计日志，且不可恢复！',
+          confirmText: '确认永久删除',
+          danger: true
+        });
+        if (!ok) return;
+        try {
+          await api.deleteApp(row.appId);
+          toast(`应用 ${row.appId} 已删除`, 'ok');
+          await refresh();
+        } catch (error) {
+          toast(messageOf(error), 'error');
+        }
+      }
+    }));
+  }
+
+  return el('div', { class: 'actions' }, buttons);
 }
