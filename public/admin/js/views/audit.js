@@ -82,12 +82,10 @@ export async function auditView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: scope === 'system' ? '系统审计' : `内容安全 · ${ctx.appId ?? ''}`,
-        title: '审计日志',
-        description: '审计日志保留 365 天，仅记录资源 ID、分类与操作动作，不保存待检原文或明文密钥。'
+        title: '审计日志'
       }),
       el('section', { class: 'card' },
-        cardHead(scope === 'system' ? '后台与系统事件' : '应用审核与配置事件', `共 ${result.total} 条记录`, scopeTabs),
+        cardHead(scope === 'system' ? '后台与系统事件' : '应用审核与配置事件', scopeTabs),
         filterForm,
         table([
           { label: '时间', render: row => time(row.createdAt) },

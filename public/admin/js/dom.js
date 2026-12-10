@@ -4,7 +4,7 @@
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// Square-capped, mitred glyphs on a 24px grid, drawn for this console.
+// Round-capped glyphs on a 24px grid, drawn for this console.
 const ICON_PATHS = {
   dashboard: ['M3.5 3.5h7v9h-7z', 'M13.5 3.5h7v5h-7z', 'M13.5 11.5h7v9h-7z', 'M3.5 15.5h7v5h-7z'],
   apps: ['M8.5 3v4.5', 'M15.5 3v4.5', 'M5 7.5h14V11a7 7 0 0 1-14 0z', 'M12 18v3.5'],
@@ -35,8 +35,8 @@ export function icon(name, size = 18) {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.6');
-  svg.setAttribute('stroke-linecap', 'square');
-  svg.setAttribute('stroke-linejoin', 'miter');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('class', 'icon-svg');
   svg.setAttribute('aria-hidden', 'true');
   for (const d of ICON_PATHS[name] ?? ICON_PATHS.apps) {

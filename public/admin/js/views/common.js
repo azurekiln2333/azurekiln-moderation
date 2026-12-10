@@ -24,23 +24,18 @@ export function isSuper(ctx) {
   return ctx?.session?.role === 'super';
 }
 
-export function pageHeader({ eyebrow, title, description, actions = null }) {
+// Page head carries only the title and its actions; no eyebrow or description.
+export function pageHeader({ title, actions = null }) {
   return el('div', { class: 'page-header' },
-    el('div', { class: 'page-heading' },
-      eyebrow ? el('p', { class: 'page-eyebrow', text: eyebrow }) : null,
-      el('h1', { text: title }),
-      description ? el('p', { class: 'lede', text: description }) : null
-    ),
+    el('h1', { text: title }),
     actions ? el('div', { class: 'actions' }, actions) : null
   );
 }
 
-export function cardHead(title, description = '', actions = null) {
+// Card head carries only the title and its actions.
+export function cardHead(title, actions = null) {
   return el('div', { class: 'card-head' },
-    el('div', {},
-      el('h2', { text: title }),
-      description ? el('p', { text: description }) : null
-    ),
+    el('h2', { text: title }),
     actions ? el('div', { class: 'actions' }, actions) : null
   );
 }
@@ -115,10 +110,7 @@ export async function load(main, render) {
       clear(main).append(
         el('section', { class: 'card' },
           el('h2', { text: '尚未选择应用' }),
-          el('p', { class: 'muted', text: '请先在“应用与密钥”中创建一个接入应用，随后即可管理词库、IP 规则、先审后发与审核队列。' }),
-          el('div', { class: 'actions' },
-            el('a', { class: 'button primary', href: '#/apps', text: '前往应用与密钥' })
-          )
+          el('p', { class: 'muted', text: '请先在左侧“应用与密钥”中创建一个接入应用，随后即可管理词库、IP 规则、先审后发与审核队列。' })
         )
       );
       return;

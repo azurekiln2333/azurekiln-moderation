@@ -21,7 +21,7 @@ function roleSelect(selected = 'admin') {
 function openCreateModal(refresh) {
   const usernameInput = el('input', { required: true, minlength: '3', maxlength: '64', autocomplete: 'off', placeholder: '例如 ops.alice' });
   const displayNameInput = el('input', { maxlength: '128', placeholder: '可选，显示名称' });
-  const emailInput = el('input', { type: 'email', maxlength: '254', placeholder: '可选，用于绑定 AzureKiln SSO 账号' });
+  const emailInput = el('input', { type: 'email', maxlength: '254', placeholder: '可选，用于绑定 Azurcible SSO 账号' });
   const passwordInput = el('input', { type: 'password', required: true, minlength: '12', autocomplete: 'new-password', placeholder: '至少 12 位' });
   const roleInput = roleSelect('admin');
   const feedback = el('div');
@@ -31,7 +31,7 @@ function openCreateModal(refresh) {
     el('div', { class: 'form-grid' },
       field('用户名', usernameInput, '3–64 位，支持 A-Z a-z 0-9 . _ @ -'),
       field('显示名称（可选）', displayNameInput),
-      field('邮箱（可选）', emailInput, '与 AzureKiln SSO 邮箱一致时首次登录自动绑定'),
+      field('邮箱（可选）', emailInput, '与 Azurcible SSO 邮箱一致时首次登录自动绑定'),
       field('角色', roleInput),
       field('初始密码（至少 12 位）', passwordInput, '服务端使用 scrypt 散列存储', { span2: true })
     ),
@@ -78,7 +78,7 @@ function openCreateModal(refresh) {
 
 function openEditModal(row, refresh) {
   const displayNameInput = el('input', { value: row.displayName ?? '', maxlength: '128', placeholder: '留空清除' });
-  const emailInput = el('input', { type: 'email', value: row.email ?? '', maxlength: '254', placeholder: '填写邮箱以便绑定 AzureKiln SSO' });
+  const emailInput = el('input', { type: 'email', value: row.email ?? '', maxlength: '254', placeholder: '填写邮箱以便绑定 Azurcible SSO' });
   const roleInput = roleSelect(row.role);
   const unbindInput = el('input', { type: 'checkbox' });
   const feedback = el('div');
@@ -202,13 +202,11 @@ export async function adminsView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: '系统与权限',
         title: '管理员账号',
-        description: '管理控制台操作员账号、权限角色与 AzureKiln SSO 邮箱/主体绑定。请至少保留一个启用的超级管理员。',
         actions: el('button', { type: 'button', class: 'button primary', text: '新增管理员', onclick: () => openCreateModal(refresh) })
       }),
       el('section', { class: 'card' },
-        cardHead('账号列表', `共 ${result.total} 个管理员`, tabs),
+        cardHead('账号列表', tabs),
         table([
           {
             label: '账号',

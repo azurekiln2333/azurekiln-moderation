@@ -25,7 +25,7 @@ function statusBadge(status) {
 
 function detailPanel(item, { writable, actorId, onResolved }) {
   const card = el('section', { class: 'card' },
-    cardHead(`审核项详情 · ${item.id}`, `${cellText(item.scene)} · ${cellText(item.kind)}`, statusBadge(item.status)),
+    cardHead(`审核项详情 · ${item.id}`, statusBadge(item.status)),
     el('dl', { class: 'detail' },
       el('div', {}, el('dt', { text: '场景 / 类型' }), el('dd', { text: `${cellText(item.scene)} / ${cellText(item.kind)}` })),
       el('div', {}, el('dt', { text: '当前结论' }), el('dd', {}, badge(cellText(item.decision), item.decision === 'pass' ? 'ok' : item.decision === 'block' ? 'bad' : 'warn'))),
@@ -145,12 +145,10 @@ export async function reviewsView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
-        title: '人工审核队列',
-        description: '处理先审后发或图片兜底进入队列的内容。业务方通过 /v1/reviews/:id 轮询最终决定。'
+        title: '审核队列'
       }),
       el('section', { class: 'card' },
-        cardHead('队列列表', `共 ${result.total} 条审核项`, tabs),
+        cardHead('队列列表', tabs),
         filterForm,
         table([
           { label: '提交时间', render: row => time(row.createdAt) },

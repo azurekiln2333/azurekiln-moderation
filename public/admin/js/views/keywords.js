@@ -216,23 +216,21 @@ export async function keywordsView(main, { query, ctx }) {
         }
       });
       createCard = el('section', { class: 'card' },
-        cardHead('快速新增关键词', '新增与变更在本进程即时生效，多进程共享数据库时 60 秒内自动同步。'),
+        cardHead('新增关键词'),
         form
       );
     }
 
     container.append(
       pageHeader({
-        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
         title: '敏感词库',
-        description: '命中启用中词条的文本将被直接拦截（decision: block）。服务对输入与词条执行 NFKC + 繁简转换 + 符号清洗。',
         actions: writable
           ? el('button', { type: 'button', class: 'button primary', text: '批量导入词条', onclick: () => openImportModal(refresh) })
           : null
       }),
       createCard,
       el('section', { class: 'card' },
-        cardHead('词条列表', `共 ${result.total} 条记录`),
+        cardHead('词条列表'),
         filterForm,
         table([
           { label: '关键词', render: row => el('strong', { text: cellText(row.word) }) },

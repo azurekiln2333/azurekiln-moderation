@@ -26,11 +26,11 @@ const FONT = '400 13px "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, M
 const LINE = 34;
 const GATE = 0.56;
 const COLORS = {
-  raw: 'rgba(241, 236, 227, 0.24)',
-  pass: 'rgba(241, 236, 227, 0.7)',
-  review: '#e8a640',
-  block: '#ff5b1f',
-  rule: 'rgba(241, 236, 227, 0.045)',
+  raw: 'rgba(226, 234, 248, 0.24)',
+  pass: 'rgba(226, 234, 248, 0.7)',
+  review: '#f2b95c',
+  block: '#ff6b5e',
+  rule: 'rgba(226, 234, 248, 0.045)',
   stage: '15, 14, 13'
 };
 
@@ -129,7 +129,10 @@ export function mountStage(host) {
         if (token.x + token.w < gateX) continue;
         if (token.kind === 'block') {
           ctx.fillStyle = COLORS.block;
-          ctx.fillRect(token.x - 2, row.y - 7, token.w + 4, 14);
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') ctx.roundRect(token.x - 3, row.y - 8, token.w + 6, 16, 3);
+          else ctx.rect(token.x - 3, row.y - 8, token.w + 6, 16);
+          ctx.fill();
         } else if (token.kind === 'review') {
           ctx.fillStyle = COLORS.review;
           ctx.fillText(token.text, token.x, row.y);
@@ -165,15 +168,15 @@ export function mountStage(host) {
 
     // Heat rising off the gate.
     const heat = ctx.createLinearGradient(gateX - 90, 0, gateX, 0);
-    heat.addColorStop(0, 'rgba(255, 91, 31, 0)');
-    heat.addColorStop(1, 'rgba(255, 91, 31, 0.1)');
+    heat.addColorStop(0, 'rgba(91, 147, 255, 0)');
+    heat.addColorStop(1, 'rgba(91, 147, 255, 0.1)');
     ctx.fillStyle = heat;
     ctx.fillRect(gateX - 90, 0, 90, height);
 
     ctx.save();
-    ctx.shadowColor = 'rgba(255, 91, 31, 0.9)';
+    ctx.shadowColor = 'rgba(91, 147, 255, 0.9)';
     ctx.shadowBlur = 14;
-    ctx.fillStyle = '#ff5b1f';
+    ctx.fillStyle = '#5b93ff';
     ctx.fillRect(gateX - 0.5, 0, 1.5, height);
     ctx.restore();
 
@@ -182,7 +185,7 @@ export function mountStage(host) {
     for (const flash of flashes) {
       const life = 1 - (now - flash.t) / 900;
       ctx.globalAlpha = life;
-      ctx.fillStyle = flash.kind === 'block' ? COLORS.block : flash.kind === 'review' ? COLORS.review : 'rgba(241, 236, 227, 0.9)';
+      ctx.fillStyle = flash.kind === 'block' ? COLORS.block : flash.kind === 'review' ? COLORS.review : 'rgba(226, 234, 248, 0.9)';
       const reach = flash.kind === 'pass' ? 6 : 14;
       ctx.fillRect(gateX - reach, flash.y - 1, reach * 2, 2);
       ctx.globalAlpha = 1;
