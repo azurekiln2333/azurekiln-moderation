@@ -1,4 +1,4 @@
-// Initialisation, login (local password + AzureKiln OAuth2/OIDC SSO), and password change pages.
+// Initialisation, login (local password + OAuth2/OIDC SSO), and password change pages.
 
 import { el, clear, field, alertBox, errorBox, copyBox, toast, icon } from '../dom.js';
 import { api, refreshCsrf, setCsrfToken, ApiError } from '../api.js';
@@ -34,7 +34,8 @@ function brandMark() {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '2.2');
-  svg.setAttribute('stroke-linecap', 'square');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
   for (const [d, ember] of [['M7 27V15.5a9 9 0 0 1 18 0V27'], ['M3 27h26'], ['M11.5 14.5h9'], ['M11.5 19h5.5', true], ['M11.5 23h9']]) {
     const path = document.createElementNS(SVG_NS, 'path');
@@ -42,16 +43,15 @@ function brandMark() {
     if (ember) {
       path.setAttribute('class', 'mark-ember');
       path.setAttribute('stroke-width', '2.8');
-      path.setAttribute('stroke-linecap', 'butt');
     }
     svg.append(path);
   }
   return svg;
 }
 
-// Split auth layout: the dark "kiln" stage on the left animates content passing a
-// moderation gate; the panel on the right carries the actual form.
-function authCard(title, subtitle, body, { step = '登录', code = 'AUTH' } = {}) {
+// Split auth layout: the dark stage on the left animates content passing a
+// moderation gate; the panel on the right carries only the form.
+function authCard(title, subtitle, body) {
   const field = el('div', { class: 'stage-field' },
     el('div', { class: 'stage-tag in' }, 'INPUT', el('b', { text: '待审内容' })),
     el('div', { class: 'stage-tag out' }, 'OUTPUT', el('b', { text: '审核结论' })),
@@ -63,28 +63,19 @@ function authCard(title, subtitle, body, { step = '登录', code = 'AUTH' } = {}
   );
   const stage = el('aside', { class: 'auth-stage', 'aria-hidden': 'true' },
     el('div', { class: 'stage-top' },
-      el('div', { class: 'stage-brand' }, brandMark(), el('strong', { text: 'AzureKiln' }), el('span', { text: '独立内容审核服务' })),
-      el('span', { class: 'stage-live', text: 'KILN GATE' })
+      el('div', { class: 'stage-brand' }, brandMark(), el('strong', { text: 'Azurcible' }), el('span', { text: '独立内容审核服务' }))
     ),
     field,
     el('div', { class: 'stage-foot' },
-      el('div', { class: 'stage-wordmark' }, 'Azure', el('em', { text: 'Kiln' })),
+      el('div', { class: 'stage-wordmark' }, 'Azur', el('em', { text: 'cible' })),
       el('div', { class: 'stage-spec' }, STAGE_SPEC.map(([index, label]) => el('span', {}, el('b', { text: index }), label)))
     )
   );
   const panel = el('section', { class: 'auth-panel' },
-    el('div', { class: 'auth-panel-top' },
-      el('span', { class: 'auth-step' }, el('b', { text: code }), step),
-      el('span', { text: 'AzureKiln 管理控制台' })
-    ),
     el('div', { class: 'auth-body' },
       el('h1', { text: title }),
       subtitle ? el('p', { class: 'lede', text: subtitle }) : null,
       el('div', { class: 'stack' }, body)
-    ),
-    el('div', { class: 'auth-panel-foot' },
-      el('span', { text: '仅限授权管理员访问 · 所有操作写入审计日志' }),
-      el('span', { text: 'noindex' })
     )
   );
   window.requestAnimationFrame(() => {
@@ -115,8 +106,7 @@ export async function initView(main, { ctx } = {}) {
     clear(main).append(authCard(
       '初始化已完成',
       '服务已经存在超级管理员账号，初始化入口已永久关闭。',
-      el('a', { class: 'button primary block', href: '#/login' }, el('span', { text: '前往登录' }), icon('arrow', 18)),
-      { step: '初始化', code: 'SETUP' }
+      el('a', { class: 'button primary block', href: '#/login' }, el('span', { text: '前往登录' }), icon('arrow', 18))
     ));
     return;
   }
@@ -145,7 +135,7 @@ export async function initView(main, { ctx } = {}) {
     name: 'email',
     type: 'email',
     maxlength: '254',
-    placeholder: '可选，填写后可直接绑定 AzureKiln SSO'
+    placeholder: '可选，填写后可直接绑定 SSO 账号'
   });
   const passwordInput = el('input', {
     name: 'password',
@@ -170,7 +160,7 @@ export async function initView(main, { ctx } = {}) {
     field('一次性初始化口令', codeInput, status.expiresAt ? `当前口令有效期至 ${new Date(status.expiresAt).toLocaleString()}` : '首次启动时打印在日志的 moderation.setup_code 事件中'),
     field('超级管理员用户名', usernameInput, '3–64 个字符，支持字母、数字及 . _ @ -'),
     field('显示名称（可选）', displayNameInput),
-    field('管理员邮箱（可选）', emailInput, '后续启用 AzureKiln OAuth2 SSO 时按邮箱自动匹配绑定'),
+    field('管理员邮箱（可选）', emailInput, '后续启用 SSO 单点登录时按邮箱自动匹配绑定'),
     field('登录密码', passwordInput, '至少 12 位，服务端使用 scrypt 摘要存储'),
     field('确认登录密码', confirmInput),
     feedback,
@@ -227,8 +217,7 @@ export async function initView(main, { ctx } = {}) {
         ? alertBox('未检测到有效初始化口令', '请运行 node scripts/reset-admin.mjs --bootstrap 生成新的初始化口令。', 'warn')
         : null,
       form
-    ),
-    { step: '初始化', code: 'SETUP' }
+    )
   ));
 }
 
@@ -310,7 +299,7 @@ export async function loginView(main, { query, ctx } = {}) {
 
   clear(main).append(authCard(
     '登录控制台',
-    '所有接入应用、词库规则与运行参数均由本控制台统一管理。',
+    null,
     el('div', { class: 'stack' }, oidcHost, form)
   ));
 
@@ -346,10 +335,7 @@ export async function passwordView(main, { ctx } = {}) {
     field('新密码（至少 12 位）', nextInput, '更新密码后将自动撤销您其他设备上的活动会话'),
     field('确认新密码', confirmInput),
     feedback,
-    el('div', { class: 'actions' },
-      submit,
-      el('a', { class: 'button', href: '#/dashboard', text: '返回总览' })
-    )
+    el('div', { class: 'actions' }, submit)
   );
 
   form.addEventListener('submit', async event => {
@@ -377,7 +363,7 @@ export async function passwordView(main, { ctx } = {}) {
   });
 
   clear(main).append(
-    pageHeader({ eyebrow: '账号安全', title: '修改登录密码', description: '管理员密码至少 12 位，服务端仅保存 scrypt 散列值。' }),
+    pageHeader({ title: '修改登录密码' }),
     el('section', { class: 'card' }, form)
   );
 }

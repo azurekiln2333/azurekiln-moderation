@@ -27,7 +27,7 @@ function statusBadge(status) {
 
 function detailPanel(row, { writable, actorId, onChanged }) {
   const card = el('section', { class: 'card' },
-    cardHead(`举报详情 · ${row.id}`, `${cellText(row.targetType)} / ${cellText(row.targetId)}`, statusBadge(row.status)),
+    cardHead(`举报详情 · ${row.id}`, statusBadge(row.status)),
     el('dl', { class: 'detail' },
       el('div', {}, el('dt', { text: '被举报目标' }), el('dd', { class: 'mono', text: `${cellText(row.targetType)} / ${cellText(row.targetId)}` })),
       el('div', {}, el('dt', { text: '举报人' }), el('dd', { text: cellText(row.reporterId) })),
@@ -140,12 +140,10 @@ export async function reportsView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
-        title: '用户举报处理',
-        description: '记录举报受理与最终结论（保留至少 365 天）。实际内容下架由消费侧业务系统完成。'
+        title: '用户举报'
       }),
       el('section', { class: 'card' },
-        cardHead('举报列表', `共 ${result.total} 条记录`, tabs),
+        cardHead('举报列表', tabs),
         table([
           { label: '提交时间', render: row => time(row.createdAt) },
           { label: '目标', render: row => el('span', { class: 'mono', text: `${cellText(row.targetType)} / ${cellText(row.targetId)}` }) },

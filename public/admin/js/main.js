@@ -59,9 +59,11 @@ function setMode(authenticated) {
   const appEl = document.getElementById('app');
   const sidebar = document.getElementById('sidebar');
   const topbar = document.getElementById('topbar');
+  const footer = document.getElementById('main-footer');
   if (appEl) appEl.dataset.mode = authenticated ? 'console' : 'auth';
   if (sidebar) sidebar.hidden = !authenticated;
   if (topbar) topbar.hidden = !authenticated;
+  if (footer) footer.hidden = !authenticated;
   if (!authenticated) closeMobileDrawer();
 }
 
@@ -219,8 +221,8 @@ async function refreshBadges() {
   if (!shell.session) return;
   try {
     const data = await api.dashboard({ appId: shell.appId || undefined });
-    const ver = document.getElementById('sidebar-version');
-    if (ver && data.version) ver.textContent = `AzureKiln v${data.version}`;
+    const ver = document.getElementById('app-version');
+    if (ver && data.version) ver.textContent = `Azurcible v${data.version}`;
     const reviewsBadge = document.getElementById('badge-reviews');
     const reportsBadge = document.getElementById('badge-reports');
     const pending = data.tenant?.pendingReviews ?? 0;
@@ -265,7 +267,7 @@ export function selectApp(appId, { navigateTo = 'current' } = {}) {
   }
 }
 
-setNavigateHook(async ({ handler, params, query, path, title, section }) => {
+setNavigateHook(async ({ handler, params, query, path, title }) => {
   const main = document.getElementById('main');
   const basePath = '/' + (path.split('?')[0].split('/').filter(Boolean)[0] ?? '');
 
@@ -276,7 +278,7 @@ setNavigateHook(async ({ handler, params, query, path, title, section }) => {
 
   if (PUBLIC_ONLY.has(basePath)) {
     setMode(false);
-    document.title = title ? `${title} · AzureKiln Moderation` : 'AzureKiln Moderation';
+    document.title = title ? `${title} · Azurcible` : 'Azurcible';
     await handler(main, { params, query, ctx: shell.ctx });
     return;
   }
@@ -295,11 +297,7 @@ setNavigateHook(async ({ handler, params, query, path, title, section }) => {
 
   setMode(true);
   highlightNav(basePath);
-  const bcSection = document.getElementById('breadcrumb-section');
-  const bcCurrent = document.getElementById('breadcrumb-current');
-  if (bcSection) bcSection.textContent = section || '控制台';
-  if (bcCurrent) bcCurrent.textContent = title || '控制台';
-  document.title = title ? `${title} · AzureKiln Moderation` : 'AzureKiln Moderation';
+  document.title = title ? `${title} · Azurcible` : 'Azurcible';
 
   if (TENANT_PAGES.has(basePath) && !shell.appId) {
     await reloadSession();
@@ -325,12 +323,7 @@ export async function boot() {
 
   setNotFound(main => {
     clear(main).append(
-      el('section', { class: 'card' },
-        errorBox('请求的页面不存在'),
-        el('div', { class: 'actions' },
-          el('a', { class: 'button primary', href: '#/dashboard', text: '返回控制台总览' })
-        )
-      )
+      el('section', { class: 'card' }, errorBox('请求的页面不存在'))
     );
   });
 

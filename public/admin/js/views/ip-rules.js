@@ -81,7 +81,7 @@ export async function ipRulesView(main, { query, ctx }) {
       });
 
       createCard = el('section', { class: 'card' },
-        cardHead('新增拒绝规则', '所有规则均为黑名单拒绝规则；未命中任何启用规则的地址默认放行。'),
+        cardHead('新增拒绝规则'),
         form
       );
     }
@@ -101,13 +101,11 @@ export async function ipRulesView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
-        title: 'IP 与地区规则',
-        description: '支持 IPv4 / IPv6 单地址、CIDR 网段以及大写地区代码（如 CN、CN-44）。IPv4 映射的 IPv6 地址会自动匹配 IPv4 规则。'
+        title: 'IP 与地区规则'
       }),
       createCard,
       el('section', { class: 'card' },
-        cardHead('规则列表', `共 ${result.total} 条规则`, tabs),
+        cardHead('规则列表', tabs),
         table([
           { label: '类型', render: row => badge(row.type, 'accent') },
           { label: '规则值', render: row => el('span', { class: 'mono', text: cellText(row.value) }) },

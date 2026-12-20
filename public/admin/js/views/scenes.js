@@ -41,7 +41,6 @@ export async function scenesView(main, { query, ctx }) {
     const refresh = () => navigate(withQuery('/scenes', state), { replace: true });
     const result = await api.listScenes({ limit: state.limit, offset: state.offset });
     const items = result.items ?? [];
-    const enabledCount = items.filter(item => item.preReview).length;
 
     let addCard = null;
     if (writable) {
@@ -92,20 +91,18 @@ export async function scenesView(main, { query, ctx }) {
       });
 
       addCard = el('section', { class: 'card' },
-        cardHead('配置场景策略', '未显式配置的场景默认关闭先审后发。开启后，机审未拦截的内容会进入人工审核队列。'),
+        cardHead('配置场景策略'),
         form
       );
     }
 
     container.append(
       pageHeader({
-        eyebrow: `内容安全 · ${ctx.appId ?? ''}`,
-        title: '先审后发策略',
-        description: `当前已配置 ${result.total} 个场景，本页 ${enabledCount} 个已开启先审后发。各应用的场景策略相互隔离。`
+        title: '先审后发'
       }),
       addCard,
       el('section', { class: 'card' },
-        cardHead('场景列表', `共 ${result.total} 个已配置场景`),
+        cardHead('场景列表'),
         table([
           { label: '场景标识', render: row => el('span', { class: 'mono', text: cellText(row.scene) }) },
           { label: '先审后发开关', render: row => switchControl(row, writable, refresh) },

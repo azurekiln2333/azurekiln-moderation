@@ -58,7 +58,7 @@ function openCreateModal(onCreated) {
     required: true,
     maxlength: '64',
     pattern: '[A-Za-z0-9_-]+',
-    placeholder: '例如 qflistudio 或 azurekiln-oauth2'
+    placeholder: '例如 qflistudio 或 my-forum'
   });
   const nameInput = el('input', {
     name: 'name',
@@ -282,9 +282,7 @@ export async function appsView(main, { query, ctx }) {
 
     container.append(
       pageHeader({
-        eyebrow: '接入管理',
         title: '应用与密钥',
-        description: '每个应用拥有独立的敏感词库、IP 规则、先审后发策略与审计记录。所有密钥仅以散列形式保存在数据库。',
         actions: writable
           ? el('button', {
               type: 'button',
@@ -298,7 +296,7 @@ export async function appsView(main, { query, ctx }) {
           : null
       }),
       el('section', { class: 'card' },
-        cardHead('已接入应用', `共 ${listResult.total} 个应用`),
+        cardHead('已接入应用'),
         filterForm,
         table([
           {

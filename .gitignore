@@ -7,3 +7,24 @@ var/
 *.sqlite-*
 *.tgz
 coverage/
+
+# Build outputs, logs, and local keys
+dist/
+.artifacts/
+npm-debug.log*
+*.log
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+**/__pycache__/
+*.pyc
+
+# Project-local agent skills, hooks, and platform scaffolding (provided via global mounts)
+.agents/
+.claude/
+.codex/
+.gemini/
+.cursor/
+.opencode/
+.pi/
